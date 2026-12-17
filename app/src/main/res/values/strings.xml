@@ -1,0 +1,644 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Every user-visible string in the app.
+
+  What is NOT in here, deliberately:
+
+   * MODEL AND TIER NAMES, and FaceFusion's own option vocabulary (`hyperswap`, `arcface`,
+     `v79`, "pixel boost"). They are the words FaceFusion's own documentation uses, and a
+     translated model name makes the app harder to follow, not easier — there is nothing to
+     search for and nothing to compare against upstream.
+   * FILENAMES. `ModelPaths` and `ModelDownload` are string-heavy for reasons that have
+     nothing to do with the user, and a `hyperswap_v79.bin` that reached this file would
+     produce a download that 404s in one locale and works in every other.
+   * THE LOG BOX AND THE BUG REPORT. They exist to be read by whoever fixes the bug. A
+     translated stack of tier-fallback messages in a report is worse for everyone, including
+     the person who filed it.
+   * THE LAUNCHER LABEL. It is a Gradle manifest placeholder derived from whether
+     ContentGate.kt exists, which is what keeps `main` and `dev` installable side by side.
+     It is a brand name.
+   * THE HTTP API's responses. `ApiServer` answers a machine, and a script that matches on
+     an error string must not have it change with the phone's locale. The API asks
+     ContentGate for its message through an English-forced Context, so the sentences still
+     live here once rather than twice.
+
+  The web UI at assets/webui.html is a SECOND, independent table: it is read on a different
+  machine by someone who may not be holding the phone, so it follows the browser's
+  Accept-Language rather than this.
+-->
+<resources>
+    <string name="app_name" translatable="false">FaceCraft</string>
+
+    <!-- ==================================================== navigation and chrome -->
+    <string name="nav_swap">Swap</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- ==================================================== swap screen -->
+    <string name="swap_source_face">Source face</string>
+    <string name="swap_source_pick">Pick source face</string>
+    <string name="swap_pane_original">Original</string>
+    <!-- The same pane BEFORE a target is picked, where "Original" would name something
+         that is not there yet. It is the counterpart of "Source face". -->
+    <string name="swap_pane_target">Target</string>
+    <!-- %1$s is a timestamp like "0.42s" -->
+    <string name="swap_pane_original_at">Original  %1$s</string>
+    <string name="swap_pane_swapped">Swapped</string>
+    <string name="swap_reading_video">Reading video…</string>
+    <string name="swap_seeking">Seeking…</string>
+    <string name="swap_add_target">Add a target</string>
+    <string name="swap_choose_another_target">Choose another target</string>
+    <string name="swap_remove_target">Remove target</string>
+    <string name="swap_remove_source">Remove source face</string>
+    <string name="status_camera_denied">Camera permission is needed to take a photo or video</string>
+    <string name="swap_capture_photo">Take a photo</string>
+    <string name="swap_capture_video">Record a video</string>
+    <!-- Deleting a finished render is not undoable, so unlike the inputs it confirms. -->
+    <string name="out_delete">Delete output</string>
+    <string name="out_delete_title">Delete this output?</string>
+    <string name="out_delete_body">The rendered file is deleted from this phone. Anything already saved to your gallery is kept.</string>
+    <!-- The lip syncer's driving audio, shown only while Lip Sync is on. Deliberately not
+         called "Source", which is the identity image: a different input entirely. -->
+    <string name="swap_pane_voice">Voice</string>
+    <string name="swap_voice_add">Add audio to drive the lips</string>
+    <!-- Shown when a file is picked but its name could not be read. -->
+    <string name="swap_voice_picked">Audio ready</string>
+    <string name="swap_choose_another_voice">Choose another voice</string>
+    <string name="swap_remove_voice">Remove voice</string>
+    <string name="swap_voice_play">Play the voice</string>
+    <string name="swap_voice_pause">Pause the voice</string>
+    <string name="swap_voice_trim">Voice clip</string>
+    <!-- The voice's trim handles: only this segment drives the lips / is heard in the output. -->
+    <string name="swap_voice_trim_hint">Only this part drives the lips</string>
+    <!-- The foldable card that holds the voice playback and clip/trim controls. -->
+    <string name="swap_loading_models">Loading models, this takes a few seconds…</string>
+    <string name="swap_swapping_frame">Swapping this frame…</string>
+    <string name="swap_pick_a_source">Pick a source face</string>
+    <string name="swap_preparing_preview">Preparing preview…</string>
+
+    <string name="swap_processors">Processors</string>
+    <string name="swap_proc_swapper">face_swapper</string>
+    <string name="swap_proc_enhancer">face_enhancer</string>
+    <string name="swap_proc_lip_syncer">lip_syncer</string>
+    <string name="proc_get_title">Download %1$s?</string>
+    <string name="proc_get_body">This processor needs a model that is not on this phone yet. Only that model is downloaded.</string>
+    <string name="proc_get_body_size">This processor needs a model that is not on this phone yet: %1$s to download.</string>
+    <string name="proc_get_confirm">Download</string>
+    <string name="proc_get_cancel">Not now</string>
+
+    <string name="swap_clip">Clip</string>
+    <!-- One foldable card holding BOTH the trim and the frame rate -->
+    <!-- %1$d frames, %2$s duration, %3$d frames per second -->
+    <string name="swap_clip_summary">%1$d frames of %2$s   %3$d fps</string>
+    <string name="swap_frame_rate">Frame rate</string>
+    <!-- %1$d is the video's own frame rate -->
+    <string name="swap_rate_same">Same (%1$d)</string>
+    <string name="swap_rate_hint_every">every frame of the source</string>
+    <string name="swap_rate_hint_drop">drops frames before the swap, so it is faster too</string>
+
+    <string name="swap_action">Swap</string>
+    <string name="swap_cancel">Cancel</string>
+    <!-- %1$d done, %2$d total, %3$s frames per second, %4$d seconds remaining -->
+    <string name="swap_progress">Frame %1$d / %2$d   %3$s fps   ETA %4$ds</string>
+    <string name="swap_share_bug_report">Share bug report</string>
+    <string name="swap_save_to_gallery">Save to gallery</string>
+    <string name="swap_saved_to_gallery">Saved to gallery</string>
+    <string name="swap_share">Share</string>
+
+    <string name="swap_advanced">Advanced</string>
+    <string name="swap_defaults">FaceFusion defaults</string>
+    <!-- %1$s weight, %2$s pixel boost label, %3$s mask blur -->
+    <string name="swap_advanced_summary">weight %1$s   %2$s   blur %3$s</string>
+    <string name="swap_reset_defaults">Reset to defaults</string>
+    <!-- The gear on each processor chip, and the sheet it opens. -->
+    <string name="swap_proc_settings">%1$s settings</string>
+    <string name="swap_close">Close</string>
+
+    <!-- ==================================================== output pane -->
+    <string name="out_output">Output</string>
+    <string name="out_output_partial">Output  (partial)</string>
+    <string name="out_save_frame">Save frame</string>
+    <string name="out_play">Play</string>
+    <string name="out_pause">Pause</string>
+    <string name="out_log">Log</string>
+    <string name="out_expand">Expand</string>
+    <string name="out_collapse">Collapse</string>
+
+    <!-- ==================== Live player (dev builds only) ====================
+         Shown only when BuildConfig.DEV_BUILD is true. They are translated anyway:
+         the dev line is a build of the same app, and a half-translated screen is
+         harder to read than an untranslated one. -->
+    <string name="player_action">Play with live swap</string>
+    <string name="player_starting">Starting…</string>
+    <string name="player_landscape">Landscape</string>
+    <string name="player_close">Close</string>
+
+    <!-- ==================================================== model download overlay -->
+    <string name="dl_models_required">Models required</string>
+    <string name="dl_not_on_device">The face models are not on this device yet.</string>
+    <string name="dl_tier_refused">This phone\'s NPU would not run the %1$s models it has, so it needs the %2$s set instead. Settings, Models says what failed.</string>
+    <string name="dl_download">Download models</string>
+    <string name="dl_retry">Retry download</string>
+    <!-- %1$d MB done, %2$d MB total, %3$d file index, %4$d file count -->
+    <string name="dl_progress">%1$d / %2$d MB   file %3$d of %4$d</string>
+    <string name="dl_metered_title">Download on mobile data?</string>
+    <string name="dl_metered_body">The models are about 275 MB. You appear to be on a metered connection, so this may use your data allowance.</string>
+    <string name="dl_metered_confirm">Download anyway</string>
+    <string name="dl_metered_wait">Wait for Wi‑Fi</string>
+
+    <!-- ==================================================== option cards -->
+    <string name="opt_face_swapper">Face Swapper</string>
+    <!-- %1$s weight, %2$s pixel boost label, %3$s model name (never translated) -->
+    <string name="opt_swapper_summary">weight %1$s   %2$s   %3$s</string>
+    <string name="opt_weight">Weight</string>
+    <string name="opt_weight_hint_high">source amplified, target identity subtracted</string>
+    <string name="opt_weight_hint_low">some of the target\'s own identity kept</string>
+    <string name="opt_weight_hint_default">the source embedding, unmodified (default)</string>
+    <string name="opt_pixel_boost">Pixel boost</string>
+    <string name="opt_pixel_boost_native">the model\'s native size</string>
+    <!-- %1$d is how many times the swapper runs per face -->
+    <string name="opt_pixel_boost_cost">%1$dx the swapper cost per face: fine for stills, slow for video</string>
+    <string name="opt_model">Model</string>
+    <string name="opt_swapper">hyperswap:</string>
+    <string name="opt_model_info">About these models</string>
+    <string name="swapper_info_title">Face swap models</string>
+    <string name="swapper_info_body">Third-party services describe 1a as the fastest, 1b as balanced and 1c as the most realistic. FaceFusion itself publishes no description of any of them.\n\nOn this phone all three cost the same (measured within half a millisecond of each other), so the speed part does not apply here. They are the same size and the same architecture, and differ only in how they were trained.\n\nTry each on your own footage and keep whichever works.</string>
+
+    <string name="opt_face_masker">Face Masker</string>
+    <!-- %1$s blur amount, %2$s padding -->
+    <string name="opt_masker_summary">blur %1$s   padding %2$s</string>
+    <string name="opt_blur">Blur</string>
+    <string name="opt_blur_hint">how soft the edge of the swapped region is</string>
+    <string name="opt_padding">Padding</string>
+    <string name="opt_padding_hint">shrinks the swapped region, letting more of the original show</string>
+    <string name="opt_padding_per_edge">Per-edge padding</string>
+    <string name="opt_edge_top">Top</string>
+    <string name="opt_edge_right">Right</string>
+    <string name="opt_edge_bottom">Bottom</string>
+    <string name="opt_edge_left">Left</string>
+
+    <string name="opt_face_detector">Face Detector</string>
+    <!-- %1$s detector score, %2$s landmarker score, %3$s face selection -->
+    <string name="opt_detector_summary">score %1$s   landmarker %2$s   %3$s</string>
+    <string name="opt_find_faces">Find faces</string>
+    <string name="opt_find_faces_hint">higher: only clear, obvious faces are swapped. lower: it tries harder on small or turned ones</string>
+    <string name="opt_face_alignment">Face alignment</string>
+    <string name="opt_face_alignment_hint">how sure the app must be of the face\'s exact shape before using it. raise it if a swap looks stretched or crooked</string>
+    <string name="opt_faces">Faces</string>
+    <string name="opt_faces_every">Every face</string>
+    <string name="opt_faces_largest">Largest only</string>
+    <string name="opt_faces_every_short">every face</string>
+    <string name="opt_faces_largest_short">largest face</string>
+    <string name="opt_faces_hint">swap every face in the frame, or only the largest one</string>
+    <!-- The only option in the app that trades OUTPUT for speed, so the hint says so
+         plainly rather than selling it. zh-rCN/zh-rTW fall back to English until
+         translated, which is the intended behaviour for a new string. -->
+    <string name="opt_fast_video">Fast video</string>
+    <string name="opt_fast_video_hint">Frames between face detections. The face is tracked in between instead of found again, which is faster but slightly less exact when the head moves quickly. Applies to video runs only; the preview always finds the face.</string>
+    <string name="opt_fast_video_off">Off</string>
+    <string name="opt_detector_note">detector size is fixed at 640 and the swapper at 256; both are compiled into the NPU binaries</string>
+
+    <string name="opt_face_enhancer">Face Enhancer</string>
+    <!-- %1$s is the blend amount -->
+    <string name="opt_enhancer_summary">gpen_bfr_256   blend %1$s</string>
+    <string name="opt_enhancer_off_summary">off</string>
+    <string name="opt_blend">Blend</string>
+    <string name="opt_blend_hint_full">the enhancer\'s output alone</string>
+    <string name="opt_blend_hint_none">no effect; the swap is left untouched</string>
+    <string name="opt_blend_hint_mixed">mixed with the unenhanced swap (default 0.80)</string>
+    <!-- %1$s is the resolution the enhancer runs at, e.g. "512" -->
+    <string name="opt_enhancer_note">runs on the swapped face at %1$s, before it is pasted back</string>
+    <!-- The lip syncer strength slider. -->
+    <string name="opt_lip_sync_weight_hint">how strongly the audio drives the mouth (default 0.50)</string>
+
+    <!-- ==================================================== settings: models -->
+    <string name="set_models">Models</string>
+    <!-- %1$d present, %2$d total, %3$s size on disk -->
+    <string name="set_models_summary">%1$d of %2$d present, %3$s on disk</string>
+    <!-- %1$d is how many models have a newer published build -->
+    <string name="set_models_updates">, %1$d update available</string>
+    <string name="set_update_available">update available</string>
+    <string name="set_not_installed">not installed</string>
+    <string name="set_required_suffix">(required)</string>
+    <string name="set_update">Update</string>
+    <string name="set_updating">Updating</string>
+    <string name="faces_open">Saved faces</string>
+    <string name="faces_save">Keep this face</string>
+    <string name="faces_saved_toast">Face kept. It stays even if you clear the row.</string>
+    <string name="faces_unsave">Stop keeping this face</string>
+    <string name="faces_unsaved_toast">No longer kept.</string>
+    <!-- keeping a face -->
+    <string name="faces_save_title">Keep this face?</string>
+    <string name="faces_save_body">It stays in Saved faces even after you remove it from the row, and is there the next time you open the app.</string>
+    <string name="faces_save_ok">Keep</string>
+    <!-- un-keeping one -->
+    <string name="faces_unsave_title">Stop keeping this face?</string>
+    <string name="faces_unsave_body">It leaves Saved faces. The copy in the row stays until you remove that too.</string>
+    <string name="faces_unsave_ok">Stop keeping</string>
+    <!-- deleting one from the library -->
+    <string name="faces_delete_title">Delete this saved face?</string>
+    <string name="faces_delete_body">It is removed from this phone. If it is also in your source row, that copy stays.</string>
+    <!-- removing the shown face from the row -->
+    <string name="faces_remove_title">Remove this face from the row?</string>
+    <string name="faces_remove_body">Its copy is deleted from this phone. If you have kept it in Saved faces, that copy stays.</string>
+    <string name="faces_title">Saved faces</string>
+    <string name="faces_use">Use</string>
+    <string name="faces_empty">Nothing kept yet. Load a source face and tap the bookmark to keep it here. Kept faces stay even when you clear the row.</string>
+    <string name="set_delete">Delete</string>
+    <string name="set_download">Download</string>
+    <string name="set_downloading">Downloading</string>
+    <!-- %1$s is the model's display name -->
+    <string name="set_delete_title">Delete %1$s?</string>
+    <!-- %1$s filename, %2$s size -->
+    <string name="set_delete_body">%1$s is %2$s. Deleting it frees that space; the app can download it again when you next swap.</string>
+    <string name="set_delete_required_warning">\n\nSwapping will not work until it is back.</string>
+    <string name="set_cancel">Cancel</string>
+
+    <!-- model row labels. The ROLE is translated; the model's own name is not. -->
+    <string name="model_detector">Face detector</string>
+    <string name="model_landmarker">Face landmarker</string>
+    <string name="model_recogniser">Face recogniser</string>
+    <string name="model_swapper">Face swapper</string>
+    <!-- No longer selectable anywhere; the row exists so the file can be deleted -->
+    <string name="model_swapper_retired">Face swapper (retired)</string>
+    <string name="model_enhancer">Face enhancer</string>
+    <string name="model_lip_syncer">Lip syncer</string>
+    <string name="model_lip_syncer_256">Lip syncer 256</string>
+    <string name="model_landmark_refiner">Landmark refiner</string>
+
+    <!-- ==================================================== settings: device -->
+    <!-- Model set headings. %1$s is the tier or runtime name, never translated. -->
+    <string name="set_models_npu">NPU models (%1$s)</string>
+    <string name="set_models_gpu">GPU + CPU models</string>
+    <string name="set_models_inactive_note">Not in use on this phone right now. Kept so it can be deleted, or used again if you switch the runtime.</string>
+    <string name="set_models_rejected_note">This phone\'s NPU would not run this set, so the app moved to another one. It is safe to delete. What failed: %1$s</string>
+    <string name="set_models_rejected_unknown">not recorded</string>
+    <string name="set_models_none">nothing installed</string>
+
+    <string name="set_this_device">This device</string>
+    <string name="set_runtime">Runtime</string>
+    <string name="set_runtime_npu">Hexagon NPU</string>
+    <string name="set_runtime_gpu_cpu">GPU (Vulkan) + CPU</string>
+    <string name="set_runtime_cpu">CPU</string>
+    <string name="set_runtime_none">none started</string>
+    <string name="set_unknown_dash">-</string>
+    <string name="set_ncnn_note">This device has no Qualcomm NPU, so the swap runs on the GPU and CPU: expect roughly 13x the time per frame. The face enhancer and the content checker always run on the CPU here; on the GPU they are measurably wrong, not merely slower.</string>
+    <string name="set_htp_unmeasured">The HTP could not be measured. The app falls back to the most permissive build, so this is not necessarily a failure to run.</string>
+    <string name="set_hexagon_arch">Hexagon arch</string>
+    <string name="set_vtcm">VTCM</string>
+    <string name="set_soc_model">SoC model</string>
+    <string name="set_fp16">fp16 execution</string>
+    <string name="set_fp16_yes">supported</string>
+    <string name="set_fp16_no">not supported</string>
+    <string name="set_fp16_unknown">could not be measured</string>
+    <string name="set_context_binaries">Context binaries</string>
+    <string name="set_supported_devices">Supported devices</string>
+    <string name="set_in_use">in use</string>
+
+    <!-- ==================================================== settings: runtime override -->
+    <string name="set_runtime_override_note">This phone has a Hexagon NPU and uses it. Forcing the GPU/CPU path shows what a non-Qualcomm device does; it needs its own model set and is far slower.</string>
+    <!-- Shown when a runtime is pinned, in place of set_runtime_override_note. It has to
+         name the way back, because this card is the only way back. -->
+    <string name="set_runtime_pinned_note">The runtime is pinned by hand rather than chosen for this phone. Automatic puts it back: the NPU where there is one, GPU and CPU where there is not.</string>
+    <string name="set_runtime_auto">Automatic</string>
+    <string name="set_runtime_force_npu">NPU</string>
+    <string name="set_runtime_force_gpu">GPU + CPU</string>
+    <!-- %1$s is "qnn" or "ncnn", which are not translated -->
+    <string name="set_runtime_forced">Forced to %1$s. A testing control: it restarts the pipeline, and the other runtime\'s models are a separate download.</string>
+
+    <!-- ==================================================== settings: remote API -->
+    <string name="set_remote_api">Remote API</string>
+    <string name="set_api_title">Use from a computer</string>
+    <string name="set_api_body">Turn this on and open the address below in a browser on your computer. Everything still runs on this phone.</string>
+    <string name="set_api_lan_title">Let other devices connect</string>
+    <string name="set_api_lan_on">On. Anyone who can reach this phone on your network can open the page and swap faces with it.</string>
+    <!-- LAN is on but nothing is listening yet. The alarming version of this sentence
+         belongs to an OPEN PORT, not to a preference. -->
+    <string name="set_api_lan_on_pending">On. Nothing is listening yet; it takes effect when you turn the server on above.</string>
+    <string name="set_api_lan_off">Off. Only this phone, or a computer connected by USB.</string>
+    <string name="set_api_open_this">Open this</string>
+    <string name="set_api_over_usb">Or over USB</string>
+    <!-- %1$s is an error from the server, which is not translated -->
+    <string name="set_api_failed">Could not start: %1$s</string>
+
+    <!-- ==================================================== settings: about -->
+    <string name="set_about">About</string>
+    <!-- %1$s is the version name, %2$d the version code -->
+    <string name="set_about_version">Version %1$s (build %2$d)</string>
+    <string name="set_about_body">ff-android is an independent, offline port of FaceFusion\'s default face-swap path to the Qualcomm Hexagon NPU. It is not affiliated with or endorsed by the FaceFusion project. The pipeline, the models, the option names, defaults and ranges are all FaceFusion\'s.</string>
+    <string name="set_about_author">FaceFusion is created by Henry Ruhs.</string>
+    <string name="set_link_project">This project on GitHub</string>
+    <string name="set_link_upstream">FaceFusion (original) on GitHub</string>
+    <string name="set_link_licence">Upstream licence (OpenRAIL-AS)</string>
+    <string name="set_licence_note">Model licences differ and are not all permissive: yoloface_8n is GPL-3.0, arcface_w600k_r50 and inswapper_128 are non-commercial, and hyperswap_1a_256 is ResearchRAIL.</string>
+    <string name="set_support">Support</string>
+    <string name="set_support_body">ff-android is free, and I build it on my own. I pay for development out of my own pocket: Claude Code and the hardware the models are converted and tested on are expensive. A donation really helps me keep development moving at a fast pace. Thank you!</string>
+    <string name="set_support_coffee">Buy me a coffee</string>
+    <string name="set_support_more">My other projects</string>
+    <string name="set_support_nightmare">Image and video generation on the phone\'s NPU, offline, built from nodes.</string>
+    <string name="set_support_npuforge">Convert an SD 1.5 or SDXL checkpoint for the NPU on the phone itself, no PC.</string>
+
+    <!-- Chip tiers. The tier names and the chip names are identifiers: translate the
+         prose around them, never "SM8750", "Snapdragon" or "VTCM". -->
+    <string name="tier_v68">Snapdragon 888 and older (v68), 8 Gen 1 (v69), or any part with under 8 MB VTCM</string>
+    <string name="tier_v73">8 Gen 2 (v73), 8 Gen 3 (v75), and v79 parts other than SM8750</string>
+    <string name="tier_v79">Snapdragon 8 Elite (SM8750)</string>
+    <string name="tier_v81">Snapdragon 8 Elite Gen 5 (v81) and newer</string>
+    <string name="tier_v81s97">Snapdragon 8 Gen 5 (SM8845)</string>
+
+    <!-- ==================================================== download notification -->
+    <string name="notif_channel_name">Model download</string>
+    <string name="notif_channel_desc">Progress while the NPU models are downloading</string>
+    <string name="notif_title_downloading">Downloading models</string>
+    <string name="notif_title_ready">Models ready</string>
+    <string name="notif_title_failed">Download failed</string>
+    <string name="notif_preparing">Preparing…</string>
+    <!-- %1$s filename (never translated), %2$d MB done, %3$d MB total -->
+    <string name="notif_progress">%1$s  (%2$d / %3$d MB)</string>
+    <!-- %1$d file index, %2$d file count -->
+    <string name="notif_file_of">File %1$d of %2$d</string>
+    <string name="notif_cancel">Cancel</string>
+    <string name="notif_ready_text">The face models are on this device.</string>
+
+    <!-- ==================================================== bug report -->
+    <string name="set_bug_report">Bug report</string>
+    <string name="set_bug_report_body">Sends the app version, your device, which models are installed and the run log. No photos or videos, and nothing is sent anywhere until you choose an app to send it with.</string>
+    <string name="set_bug_report_button">Share bug report</string>
+
+    <!-- ==================================================== status line -->
+    <!-- %1$s is a system error, which is not translated -->
+    <string name="status_share_failed">Could not share the report: %1$s</string>
+    <string name="status_cancelling">Cancelling…</string>
+    <string name="status_cancelled">Cancelled</string>
+    <string name="status_loading_models">Loading models…</string>
+    <string name="status_reading_source">Reading source face…</string>
+    <string name="status_swapping">Swapping…</string>
+    <!-- %1$d is the output size in kilobytes -->
+    <string name="status_done">Done - %1$d KB</string>
+    <!-- %1$s is an underlying error message, which is not translated -->
+    <string name="status_failed">Failed: %1$s</string>
+    <!-- %1$d width, %2$d height, %3$s duration -->
+    <string name="status_target_ready_video">Target ready: %1$d x %2$d, %3$s</string>
+    <!-- %1$s is a duration like "3.0s" -->
+    <string name="status_voice_ready">Voice audio ready (%1$s)</string>
+    <string name="status_voice_no_audio">no audio track in that file</string>
+    <!-- %1$s is an underlying error message, which is not translated -->
+    <string name="status_cannot_read_audio">Cannot read audio: %1$s</string>
+    <!-- %1$d width, %2$d height -->
+    <string name="status_target_ready_image">Target ready: %1$d x %2$d</string>
+    <!-- %1$s is an underlying error message, which is not translated -->
+    <string name="status_cannot_read_video">Cannot read video: %1$s</string>
+    <string name="status_cannot_read_image">Cannot read image</string>
+    <string name="status_saved_movies">Saved to Movies/FaceCraft</string>
+    <string name="status_saved_pictures">Saved to Pictures/FaceCraft</string>
+    <!-- %1$s is a gallery path like "Pictures/FaceCraft/name.png" -->
+    <string name="toast_saved_to">Saved to %1$s</string>
+    <string name="toast_models_ready">Models ready</string>
+    <string name="toast_download_done">Download complete</string>
+    <string name="toast_download_failed">Download failed: %1$s</string>
+    <string name="status_frame_saved">Frame saved to Pictures/FaceCraft</string>
+    <!-- %1$s is an underlying error message, which is not translated -->
+    <string name="status_save_failed">Save failed: %1$s</string>
+    <string name="status_save_frame_failed">Save frame failed: %1$s</string>
+    <string name="status_save_first">Save to gallery first, then share</string>
+    <!-- ⚠ Names the ACTUAL holder. This used to be a single "the remote API is using the
+         NPU" shown by all three callers, so a preview still finishing was reported as the
+         API - and on the GPU backend, where the preview is ~20x slower, that was the
+         common case rather than the rare one. It also said NPU on devices that have none. -->
+    <string name="status_pipe_busy">Busy: %1$s is using the models</string>
+    <string name="pipe_holder_preview">the preview</string>
+    <string name="pipe_holder_swap">a swap in progress</string>
+    <string name="pipe_holder_api">the remote API</string>
+    <string name="pipe_holder_live">the Live camera</string>
+    <string name="pipe_holder_other">another part of the app</string>
+    <string name="status_no_face">No face detected in this frame</string>
+    <string name="status_cannot_read_frame">Could not read that frame</string>
+    <string name="status_cannot_read_source">Could not read the source image</string>
+    <string name="share_swapped_image">Share swapped image</string>
+    <string name="share_swapped_video">Share swapped video</string>
+
+
+    <!-- ==================== Live ====================
+         Was hardcoded English inside LiveScreen.kt, which meant the tab could not be
+         translated at all. -->
+    <string name="live_title">Live</string>
+    <string name="live_models_missing">Models not installed</string>
+    <string name="live_pick_source">Pick a source face</string>
+    <string name="live_ready">Ready</string>
+    <string name="live_starting">Starting camera…</string>
+    <string name="live_start">Start</string>
+    <string name="live_stop">Stop</string>
+    <!-- %1$s frames per second, %2$s the face count phrase below -->
+    <string name="live_stat">%1$s fps   %2$s</string>
+    <string name="swap_action_batch">Swap %1$d clips</string>
+    <string name="status_batch_queued">%1$d clips queued. Trim and frame rate apply to the first only.</string>
+    <string name="status_batch_item">Clip %1$d of %2$d: %3$s</string>
+    <string name="status_batch_done">%1$d done, %2$d not swapped</string>
+    <string name="batch_waiting">waiting</string>
+    <string name="batch_running">running</string>
+    <string name="batch_done">done</string>
+    <string name="batch_failed">failed</string>
+    <string name="batch_skipped">skipped</string>
+    <string name="batch_remove">Remove from queue</string>
+    <string name="batch_unnamed_clip">clip</string>
+    <string name="swap_output_settings">Output settings</string>
+    <string name="swap_output_summary">%1$s, %2$s fps</string>
+    <string name="swap_output_size">Output size</string>
+    <string name="swap_size_source">Same as source</string>
+    <string name="swap_size_source_at">Same (%1$dp)</string>
+    <string name="swap_size_hint_smaller">Smaller file, and a faster run: the whole frame is processed at this size. It does not make faces sharper.</string>
+    <string name="swap_size_hint_source">The clip keeps its own resolution.</string>
+    <string name="swap_size_hint_source_dims">The clip keeps its own size, %1$d x %2$d.</string>
+    <string name="batch_delete_title">Delete this clip?</string>
+    <string name="batch_delete_body">%1$s has a finished video that is not in your gallery. Deleting the clip deletes it.</string>
+    <string name="batch_delete_confirm">Delete</string>
+    <string name="status_batch_already_queued">Those clips are already in the queue.</string>
+    <string name="batch_autosave">Save each clip to the gallery as it finishes</string>
+    <string name="batch_output_of">Clip %1$d of %2$d, swipe to change</string>
+    <string name="swap_autosaved_to_gallery">Saved to Movies/FaceCraft automatically.</string>
+    <string name="swap_batch_add">Add more clips (batch)</string>
+    <string name="swap_batch_add_more">Add more clips</string>
+    <string name="status_faces_found">%1$d faces found. Tap the lips button, then a face, to choose who gets the lip sync.</string>
+    <string name="status_reference_warming">Preparing the preview. Tap the face again in a moment.</string>
+    <string name="status_batch_queued_some">%1$d clips queued. %2$d photos were left out: batches are videos only.</string>
+    <string name="status_batch_images_only">Photos are swapped one at a time; the result is already on the pane.</string>
+    <string name="notif_batch_title">Swapping clips</string>
+    <string name="notif_batch_text">Clip %1$d of %2$d: %3$s</string>
+    <string name="notif_batch_channel">Batch swap</string>
+    <string name="opt_reference_distance">Match the chosen face</string>
+    <string name="opt_reference_distance_hint">Only used after tapping a face on the target. Higher matches more people; lower can stop matching the same person when they turn away.</string>
+    <string name="swap_lips_pick">Choose who gets the lip sync</string>
+    <string name="swap_lips_pick_on">Tap faces: they will move their lips. Tap one again to take it out.</string>
+    <string name="swap_lips_pick_off">Lip sync target picker off</string>
+    <string name="status_lips_set">Lip sync on this face only. Tap it again to take it out.</string>
+    <string name="status_lips_set_many">Lip sync on %1$d faces. Tap one again to take it out.</string>
+    <string name="status_lips_cleared">Lip sync on every face again.</string>
+    <string name="status_lips_missed">No face at that point.</string>
+    <string name="status_lips_wait_boxes">No face box under that tap yet. Wait for the red frames, then tap a face.</string>
+    <string name="live_rec_start">Record</string>
+    <string name="live_rec_stop">Stop recording</string>
+    <string name="live_fullscreen">Fill the screen</string>
+    <string name="live_fullscreen_exit">Leave fullscreen</string>
+    <string name="live_rec_badge">REC</string>
+    <string name="status_live_recording">Recording the live feed.</string>
+    <string name="status_live_rec_saved">Recording saved, %1$d frames.</string>
+    <string name="status_live_rec_empty">Nothing was recorded.</string>
+    <string name="live_lens_front">FRONT</string>
+    <string name="live_lens_back">BACK</string>
+    <string name="live_faces">%1$d face(s)</string>
+    <string name="live_no_face">no face</string>
+    <string name="live_stop_to_change">Stop to change the source</string>
+    <string name="live_source_hint">The face to swap ONTO the live feed</string>
+    <string name="live_fast_mode">Fast mode</string>
+    <string name="live_fast_on">Tracking on, enhancer off, 256, no lip sync</string>
+    <string name="live_fast_off">Your Swap settings, including the enhancer</string>
+    <string name="live_fast_confirm_title">Turn off Fast mode?</string>
+    <string name="live_fast_confirm_body">Fast mode is what makes the live feed watchable. It forces the settings a camera can keep up with:
+
+• face tracking ON: the detector runs on one frame in four
+• face enhancer OFF
+• pixel boost 256 (no upscale)
+• lip sync OFF
+
+Turning it off runs your own Swap settings instead. This is experimental: the enhancer at 1024 can take the feed into single-figure frame rates, and lip sync has no audio to follow live.</string>
+    <string name="live_fast_confirm_ok">Turn it off</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_delete">Delete</string>
+    <string name="common_expand">Expand</string>
+    <string name="common_collapse">Collapse</string>
+    <string name="swap_capture_source">Take a source photo</string>
+    <string name="swap_voice_record">Record a voice</string>
+    <string name="swap_voice_stop">Stop recording</string>
+    <string name="status_recording">Recording… tap stop when done</string>
+    <string name="status_record_too_short">Recording too short</string>
+    <string name="status_record_failed">Could not start recording</string>
+    <string name="status_mic_denied">Microphone permission is needed to record a voice</string>
+    <string name="set_tab_models">Models</string>
+    <string name="set_tab_device">Device</string>
+    <string name="set_tab_api">API</string>
+    <string name="set_tab_about">About</string>
+    <string name="set_theme_title">Theme</string>
+    <string name="set_theme_dark">Dark mode</string>
+    <string name="set_theme_follow_system">Following system</string>
+    <string name="set_theme_desc_dark">Dark</string>
+    <string name="set_theme_desc_light">Light</string>
+    <string name="live_mic">Microphone</string>
+    <string name="live_mic_on">Record microphone audio. Change before recording.</string>
+    <string name="live_mic_off">Video only. Microphone is off.</string>
+    <string name="live_mic_busy">Stop the voice recording before recording Live with the microphone.</string>
+    <string name="live_swap">Face swap</string>
+    <string name="live_swap_on">Swapping active</string>
+    <string name="live_swap_off">Swapping disabled</string>
+    <string name="live_target">Target faces</string>
+    <string name="live_source_label">Source %1$d</string>
+    <string name="nav_live">Live</string>
+    <string name="live_assign_title">Assign per person</string>
+    <string name="live_detected_faces">Detected faces</string>
+    <string name="live_assign_off">Each face takes the selected source</string>
+    <string name="live_assign_on">Nothing changes until you tap a face</string>
+    <string name="live_assign_hint">Assign per person: select a source, then tap a face. Untapped faces keep their source.</string>
+    <string name="live_assign_set">Source %1$d assigned to this person</string>
+    <string name="live_assign_missed">No face, selection cleared</string>
+    <string name="live_assign_cleared">Assignments cleared</string>
+    <string name="live_assign_clear">Clear</string>
+    <string name="live_assign_count">%1$d assigned</string>
+    <string name="live_target_all">Swap all detected faces</string>
+    <string name="live_target_one">Swap largest face only</string>
+    <string name="live_target_locked">Locked while Assign per person is on</string>
+    <string name="live_assign_help">How Assign per person works</string>
+    <string name="live_assign_help_title">Assign per person</string>
+    <string name="live_assign_help_body">1. Turn the switch on. The feed keeps its current look.\n2. Select a source chip (Source 1, Source 2…).\n3. Tap the person who should have that source: they are now SELECTED (white box) and take that source right away.\n4. While they are selected, changing the chip changes THEM, so you can try different sources on one person.\n5. For the next person, tap them (the selection moves), or tap empty space to DESELECT. The person keeps their last source and nothing can change them anymore.\n\nTapped people keep their source for the whole session. Untapped people keep the look from when the mode was switched on.\n\nClear removes all assignments. Turning the switch off goes back to the default behaviour (every face follows the chip).</string>
+    <string name="live_assign_help_gotit">Got it</string>
+    <string name="assign_keep_original">Keep face</string>
+    <string name="live_mirror">Mirror the preview</string>
+    <string name="live_mirror_on">Flipped, like a selfie camera</string>
+    <string name="live_mirror_off">As the camera sees it</string>
+    <string name="live_assign_kept">This person keeps their own face</string>
+    <string name="swap_assign_on">Nothing changes until you tap a person</string>
+    <string name="swap_assign_off">Every face takes the selected source</string>
+    <string name="swap_assign_hint">Pick a source (or Keep face), then tap a person below. People you do not tap take the source that was selected when you turned this on.</string>
+    <string name="swap_assign_no_people">No faces found in the frame shown. Move the trim handle to a frame with the people you want to assign.</string>
+    <string name="swap_assign_person">Person %1$d</string>
+    <string name="swap_assign_badge">S%1$d</string>
+    <string name="swap_assign_badge_keep">KEEP</string>
+    <string name="swap_assign_set">Person %1$d takes source %2$d</string>
+    <string name="swap_assign_kept">Person %1$d keeps their own face</string>
+    <string name="swap_assign_cleared">Assignments cleared</string>
+    <string name="swap_assign_failed">No face found for person %1$d</string>
+    <string name="swap_assign_not_ready">Still loading, try again in a moment</string>
+    <string name="player_batch_hint">Play with live swap runs one clip. Clear the queue to use it.</string>
+
+    <!-- ==================================== settings: which unit ncnn runs on -->
+    <string name="set_unit">Graphics chip</string>
+    <string name="set_unit_note">Some phones compute these models wrong on the GPU: the app then finds faces in walls and furniture and swaps them. Automatic checks the GPU on this phone against its own CPU once, and drops to the CPU if the two disagree. Pick CPU by hand if it still looks wrong: it is slower, and it always works.</string>
+    <string name="set_unit_auto">Automatic</string>
+    <string name="set_unit_gpu">GPU</string>
+    <string name="set_unit_cpu">CPU</string>
+    <string name="set_lowmem">Low memory</string>
+    <string name="set_models_source">Download from</string>
+    <string name="set_models_source_hint">hf-mirror.com is an unofficial mirror, for networks where Hugging Face is blocked or slow. Every file is still checked before it is used.</string>
+    <string name="set_lowmem_note">Builds the models in a way that needs about half the memory and is about three times slower. Automatic turns it on for phones with less than 5 GB of RAM, where the full set gets the app closed by Android.</string>
+    <string name="set_lowmem_is_on">It is on for this phone now.</string>
+    <string name="set_lowmem_is_off">It is off for this phone now.</string>
+    <string name="set_lowmem_on">On</string>
+    <string name="set_lowmem_off">Off</string>
+
+    <string name="swap_proc_face_editor">face_editor</string>
+    <string name="model_face_editor">Face editor and animator</string>
+    <string name="opt_edit_group_eyes">Eyes</string>
+    <string name="opt_edit_group_mouth">Mouth</string>
+    <string name="opt_edit_group_head">Head</string>
+    <string name="opt_edit_eyebrow_direction">Eyebrow direction</string>
+    <string name="opt_edit_eye_gaze_horizontal">Gaze left / right</string>
+    <string name="opt_edit_eye_gaze_vertical">Gaze up / down</string>
+    <string name="opt_edit_eye_open_ratio">Eyes open</string>
+    <string name="opt_edit_lip_open_ratio">Lips open</string>
+    <string name="opt_edit_mouth_grim">Grim</string>
+    <string name="opt_edit_mouth_pout">Pout</string>
+    <string name="opt_edit_mouth_purse">Purse</string>
+    <string name="opt_edit_mouth_smile">Smile</string>
+    <string name="opt_edit_mouth_position_horizontal">Mouth left / right</string>
+    <string name="opt_edit_mouth_position_vertical">Mouth up / down</string>
+    <string name="opt_edit_head_pitch">Head nod</string>
+    <string name="opt_edit_head_yaw">Head turn</string>
+    <string name="opt_edit_head_roll">Head tilt</string>
+    <string name="opt_edit_note">LivePortrait, as upstream\'s face_editor. With every slider at 0 the face is left as it is and nothing extra runs. About 0.2 s per face on an 8 Elite, so a video takes several times longer with it on.</string>
+    <string name="opt_edit_reset">Reset sliders</string>
+    <string name="swap_proc_animator">face_animator</string>
+    <string name="swap_last_processor">At least one processor has to stay on</string>
+    <string name="swap_pane_driver">Driver</string>
+    <string name="swap_driver_add">Add a video: the photo\'s face will move like the face in it</string>
+    <string name="swap_driver_picked">Driver video</string>
+    <string name="swap_choose_another_driver">Choose another driver video</string>
+    <string name="swap_remove_driver">Remove the driver video</string>
+    <string name="swap_pane_result">Result</string>
+    <string name="swap_action_run">Run</string>
+    <string name="swap_photo_video_hint">Run makes a video from this photo. The pane above shows the photo with the other processors applied.</string>
+    <string name="opt_edit_mouth_lipsync">The lip syncer redraws the mouth after this, so the mouth sliders are off while it is on.</string>
+    <string name="status_driver_no_video">That file has no video to take motion from</string>
+    <string name="status_driver_ready">Driver ready</string>
+    <string name="status_cannot_read_driver">Cannot read the driver: %1$s</string>
+    <string name="status_running">Running…</string>
+
+    <!-- ==================================== model upload & self-fetch guidance -->
+    <string name="set_upload">Upload</string>
+    <string name="set_replace">Replace</string>
+    <string name="set_upload_bulk">Upload .bin files</string>
+    <string name="set_upload_multi_slot">Upload files</string>
+    <string name="set_models_guide_title">Fetch &amp; upload model files</string>
+    <string name="set_models_guide_body">Fetch the files listed below yourself and upload them here from your device storage. No checksum or hash verification is enforced, and if any files are missing you can still continue using Swap, Live, and the API via the built-in on-device pipeline.</string>
+    <string name="set_models_tier_picker">Target format / tier</string>
+    <string name="set_models_tier_hint">Choose your hardware tier to see the exact .bin (or .ncnn.param/.ncnn.bin) filenames to fetch for that runtime.</string>
+    <string name="set_models_dir_label">Storage folder</string>
+    <string name="set_models_missing_to_fetch">%1$d file(s) not on disk — service remains ready</string>
+    <string name="set_models_all_present">All listed files are on disk</string>
+    <string name="set_models_extra_title">Other uploaded files</string>
+    <string name="set_models_extra_note">Files uploaded with custom names in the models folder.</string>
+    <string name="set_models_expected_files">Fetch: %1$s</string>
+    <string name="set_models_ready_status">Uploaded</string>
+    <string name="set_models_missing_status">Not on disk (fetch yourself if needed)</string>
+    <string name="toast_upload_done">Uploaded %1$s</string>
+    <string name="toast_upload_bulk_done">Uploaded %1$d file(s)</string>
+    <string name="toast_upload_failed">Upload failed: %1$s</string>
+    <string name="set_runtime_mlkit">On-device ML Kit (always ready)</string>
+    <string name="set_mlkit_note">Face detection, landmarks, and blending run on-device out of the box even when external .bin files are not uploaded.</string>
+</resources>

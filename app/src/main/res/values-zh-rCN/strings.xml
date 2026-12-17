@@ -1,0 +1,497 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  简体中文 (Simplified Chinese).
+
+  Deliberately left in English, matching values/strings.xml:
+   * 模型名与档位名 — hyperswap, arcface, yoloface_8n, v68/v73/v79/v81. They are identifiers
+     that appear in FaceFusion's own documentation, in the manifest and in every bug report;
+     translating them leaves the reader with nothing to search for.
+   * Units and technical tokens — MB, fps, ms, VTCM, SoC, fp16, GPU, CPU, NPU, Vulkan.
+   * 文件名 — never translated anywhere.
+
+  ⚠ gate_blocked and gate_error MUST stay distinguishable. The first is a refusal; the
+  second is a fault in our own code, and wording it like a refusal blames the user for it.
+-->
+<resources>
+
+    <string name="nav_swap">换脸</string>
+    <string name="nav_settings">设置</string>
+    <string name="nav_live">实况</string>
+
+    <string name="swap_source_face">源人脸</string>
+    <string name="swap_source_pick">选择源人脸</string>
+    <string name="swap_pane_original">原图</string>
+    <string name="swap_pane_target">目标</string>
+    <string name="swap_pane_original_at">原图  %1$s</string>
+    <string name="swap_pane_swapped">换脸结果</string>
+    <string name="swap_reading_video">正在读取视频…</string>
+    <string name="swap_seeking">正在定位…</string>
+    <string name="swap_add_target">添加目标</string>
+    <string name="swap_choose_another_target">更换目标</string>
+    <string name="swap_remove_target">移除目标</string>
+    <string name="swap_pane_voice">语音</string>
+    <string name="swap_voice_add">音频（口型）</string>
+    <string name="swap_voice_picked">音频已就绪</string>
+    <string name="swap_choose_another_voice">更换语音</string>
+    <string name="swap_remove_voice">移除语音</string>
+    <string name="swap_voice_play">播放语音</string>
+    <string name="swap_voice_pause">暂停语音</string>
+    <string name="swap_voice_trim">语音片段</string>
+    <string name="swap_voice_trim_hint">只有这段会驱动口型</string>
+    <!-- 语音播放与片段裁剪的可折叠面板 -->
+    <string name="swap_loading_models">正在加载模型，需要几秒钟…</string>
+    <string name="swap_swapping_frame">正在处理这一帧…</string>
+    <string name="swap_pick_a_source">请选择源人脸</string>
+    <string name="swap_preparing_preview">正在准备预览…</string>
+
+    <string name="swap_processors">处理器</string>
+    <string name="swap_proc_swapper">face_swapper</string>
+    <string name="swap_proc_enhancer">face_enhancer</string>
+    <string name="swap_proc_lip_syncer">lip_syncer</string>
+    <string name="proc_get_title">下载 %1$s？</string>
+    <string name="proc_get_body">此处理器需要一个本机尚未下载的模型。仅下载该模型。</string>
+    <string name="proc_get_body_size">此处理器需要一个本机尚未下载的模型：需下载 %1$s。</string>
+    <string name="proc_get_confirm">下载</string>
+    <string name="proc_get_cancel">暂不</string>
+
+    <string name="swap_clip">片段</string>
+    <string name="swap_clip_summary">%1$d 帧，共 %2$s   %3$d fps</string>
+    <string name="swap_frame_rate">帧率</string>
+    <string name="swap_rate_same">与原片相同 (%1$d)</string>
+    <string name="swap_rate_hint_every">处理源视频的每一帧</string>
+    <string name="swap_rate_hint_drop">换脸前先丢帧，因此速度也更快</string>
+
+    <string name="swap_action">开始换脸</string>
+    <string name="swap_cancel">取消</string>
+    <string name="swap_progress">第 %1$d / %2$d 帧   %3$s fps   剩余 %4$d 秒</string>
+    <string name="swap_share_bug_report">分享错误报告</string>
+    <string name="swap_save_to_gallery">保存到相册</string>
+    <string name="swap_saved_to_gallery">已保存到相册</string>
+    <string name="swap_share">分享</string>
+
+    <string name="swap_advanced">高级</string>
+    <string name="swap_defaults">FaceFusion 默认值</string>
+    <string name="swap_advanced_summary">强度 %1$s   %2$s   模糊 %3$s</string>
+    <string name="swap_reset_defaults">恢复默认值</string>
+
+    <string name="out_output">输出</string>
+    <string name="out_output_partial">输出（未完成）</string>
+    <string name="out_save_frame">保存此帧</string>
+    <string name="out_play">播放</string>
+    <string name="out_pause">暂停</string>
+    <string name="out_log">日志</string>
+    <string name="out_expand">展开</string>
+    <string name="out_collapse">收起</string>
+
+    <string name="player_action">实时换脸播放</string>
+    <string name="player_starting">正在启动…</string>
+    <string name="player_landscape">横屏</string>
+    <string name="player_close">关闭</string>
+
+    <string name="dl_models_required">需要下载模型</string>
+    <string name="dl_not_on_device">此设备上还没有人脸模型。</string>
+    <string name="dl_tier_refused">此手机的 NPU 无法运行已有的 %1$s 模型，因此需要 %2$s 这套。失败原因见“设置”中的“模型”。</string>
+    <string name="dl_download">下载模型</string>
+    <string name="dl_retry">重新下载</string>
+    <string name="dl_progress">%1$d / %2$d MB   第 %3$d / %4$d 个文件</string>
+    <string name="dl_metered_title">使用移动数据下载？</string>
+    <string name="dl_metered_body">模型约 275 MB。当前似乎是计费网络，这可能会消耗你的流量。</string>
+    <string name="dl_metered_confirm">仍然下载</string>
+    <string name="dl_metered_wait">等待 Wi‑Fi</string>
+
+    <string name="opt_face_swapper">人脸替换</string>
+    <string name="opt_swapper_summary">强度 %1$s   %2$s   %3$s</string>
+    <string name="opt_weight">强度</string>
+    <string name="opt_weight_hint_high">增强源人脸特征，削弱目标人脸的身份</string>
+    <string name="opt_weight_hint_low">保留一部分目标人脸自身的身份</string>
+    <string name="opt_weight_hint_default">直接使用源人脸特征，不作修改（默认）</string>
+    <string name="opt_pixel_boost">像素增强</string>
+    <string name="opt_pixel_boost_native">模型的原生尺寸</string>
+    <string name="opt_pixel_boost_cost">每张脸的换脸开销变为 %1$d 倍 ， 处理照片没问题，处理视频会很慢</string>
+    <string name="opt_model">模型</string>
+    <string name="opt_swapper">hyperswap:</string>
+
+    <string name="opt_face_masker">遮罩</string>
+    <string name="opt_masker_summary">模糊 %1$s   边距 %2$s</string>
+    <string name="opt_blur">模糊</string>
+    <string name="opt_blur_hint">换脸区域边缘的柔和程度</string>
+    <string name="opt_padding">边距</string>
+    <string name="opt_padding_hint">缩小换脸区域，让更多原图显露出来</string>
+    <string name="opt_padding_per_edge">分别设置各边</string>
+    <string name="opt_edge_top">上</string>
+    <string name="opt_edge_right">右</string>
+    <string name="opt_edge_bottom">下</string>
+    <string name="opt_edge_left">左</string>
+
+    <string name="opt_face_detector">人脸检测</string>
+    <string name="opt_detector_summary">置信度 %1$s   关键点 %2$s   %3$s</string>
+    <string name="opt_find_faces">检测人脸</string>
+    <string name="opt_find_faces_hint">调高：只替换清晰、明显的人脸。调低：会更努力地处理小脸或侧脸</string>
+    <string name="opt_face_alignment">人脸对齐</string>
+    <string name="opt_face_alignment_hint">应用需要多确定人脸的准确轮廓才会使用它。如果换脸结果被拉伸或歪斜，可以调高</string>
+    <string name="opt_faces">人脸范围</string>
+    <string name="opt_faces_every">所有人脸</string>
+    <string name="opt_faces_largest">仅最大的一张</string>
+    <string name="opt_faces_every_short">所有人脸</string>
+    <string name="opt_faces_largest_short">最大的人脸</string>
+    <string name="opt_faces_hint">替换画面中的所有人脸，或只替换最大的一张</string>
+    <string name="opt_detector_note">检测尺寸固定为 640，换脸尺寸固定为 256 ， 两者都已编译进 NPU 二进制文件</string>
+
+    <string name="opt_face_enhancer">人脸增强</string>
+    <string name="opt_enhancer_summary">gpen_bfr_256   混合 %1$s</string>
+    <string name="opt_enhancer_off_summary">关闭</string>
+    <string name="opt_blend">混合</string>
+    <string name="opt_blend_hint_full">只使用增强后的结果</string>
+    <string name="opt_blend_hint_none">无效果 ， 换脸结果保持不变</string>
+    <string name="opt_blend_hint_mixed">与未增强的换脸结果混合（默认 0.80）</string>
+    <string name="opt_enhancer_note">在贴回原图之前，以 %1$s 处理换好的人脸</string>
+    <string name="opt_lip_sync_weight_hint">音频驱动口型的强度（默认 0.50）</string>
+
+    <string name="set_models">模型</string>
+    <string name="set_models_summary">已安装 %1$d / %2$d 个，占用 %3$s</string>
+    <string name="set_models_updates">，%1$d 个可更新</string>
+    <string name="set_update_available">有可用更新</string>
+    <string name="set_not_installed">未安装</string>
+    <string name="set_required_suffix">（必需）</string>
+    <string name="set_update">更新</string>
+    <string name="set_updating">更新中</string>
+    <string name="set_delete">删除</string>
+    <string name="set_download">下载</string>
+    <string name="set_downloading">下载中</string>
+    <string name="set_delete_title">删除%1$s？</string>
+    <string name="set_delete_body">%1$s 占用 %2$s。删除可释放这些空间；下次换脸时应用会重新下载。</string>
+    <string name="set_delete_required_warning">\n\n在它恢复之前将无法换脸。</string>
+    <string name="set_cancel">取消</string>
+
+    <string name="model_detector">人脸检测器</string>
+    <string name="model_landmarker">人脸关键点</string>
+    <string name="model_recogniser">人脸识别</string>
+    <string name="model_swapper">人脸替换</string>
+    <string name="model_enhancer">人脸增强</string>
+    <string name="model_lip_syncer">口型同步</string>
+    <string name="model_lip_syncer_256">口型同步 256</string>
+    <string name="model_landmark_refiner">关键点细化</string>
+
+    <string name="set_models_npu">NPU 模型 (%1$s)</string>
+    <string name="set_models_gpu">GPU + CPU 模型</string>
+    <string name="set_models_inactive_note">这台手机当前没有使用它们。保留在此以便删除，或在切换运行方式后重新使用。</string>
+    <string name="set_models_rejected_note">此手机的 NPU 无法运行这套模型，应用已改用另一套。可以放心删除。失败原因：%1$s</string>
+    <string name="set_models_rejected_unknown">未记录</string>
+    <string name="set_models_none">未安装</string>
+
+    <string name="set_this_device">本机</string>
+    <string name="set_runtime">运行方式</string>
+    <string name="set_runtime_npu">Hexagon NPU</string>
+    <string name="set_runtime_gpu_cpu">GPU (Vulkan) + CPU</string>
+    <string name="set_runtime_cpu">CPU</string>
+    <string name="set_runtime_none">未启动</string>
+    <string name="set_unknown_dash">-</string>
+    <string name="set_ncnn_note">此设备没有高通 NPU，因此换脸在 GPU 和 CPU 上运行：每帧耗时约为原来的 13 倍。人脸增强和内容检查在这里始终使用 CPU ， 在 GPU 上它们的结果是错误的，而不只是更慢。</string>
+    <string name="set_htp_unmeasured">无法测量 HTP。应用会回退到兼容性最好的版本，因此这不一定意味着无法运行。</string>
+    <string name="set_hexagon_arch">Hexagon 架构</string>
+    <string name="set_vtcm">VTCM</string>
+    <string name="set_soc_model">SoC 型号</string>
+    <string name="set_fp16">fp16 执行</string>
+    <string name="set_fp16_yes">支持</string>
+    <string name="set_fp16_no">不支持</string>
+    <string name="set_fp16_unknown">无法测量</string>
+    <string name="set_context_binaries">上下文二进制</string>
+    <string name="set_supported_devices">支持的设备</string>
+    <string name="set_in_use">使用中</string>
+
+    <string name="set_runtime_override_note">本机有 Hexagon NPU 并正在使用它。强制走 GPU/CPU 路径可以看到没有高通 NPU 的设备是什么表现 ， 它需要另一套模型，而且慢得多。</string>
+    <string name="set_runtime_pinned_note">运行方式是手动固定的，而不是根据本机自动选择的。选择“自动”即可恢复：有 NPU 时使用 NPU，没有时使用 GPU 和 CPU。</string>
+    <string name="set_runtime_auto">自动</string>
+    <string name="set_runtime_force_npu">NPU</string>
+    <string name="set_runtime_force_gpu">GPU + CPU</string>
+    <string name="set_runtime_forced">已强制为 %1$s。这是测试用的开关：它会重启处理流程，另一套运行方式的模型需要单独下载。</string>
+
+    <string name="set_remote_api">远程 API</string>
+    <string name="set_api_title">在电脑上使用</string>
+    <string name="set_api_body">打开此开关，然后在电脑的浏览器中访问下面的地址。所有处理仍然在这台手机上进行。</string>
+    <string name="set_api_lan_title">允许其他设备连接</string>
+    <string name="set_api_lan_on">已开启。同一网络中能访问到这台手机的任何人都可以打开该页面并用它换脸。</string>
+    <string name="set_api_lan_on_pending">已开启。目前还没有开始监听 ， 在上面启动服务后才会生效。</string>
+    <string name="set_api_lan_off">已关闭。仅限本机，或通过 USB 连接的电脑。</string>
+    <string name="set_api_open_this">访问地址</string>
+    <string name="set_api_over_usb">或通过 USB</string>
+    <string name="set_api_failed">无法启动：%1$s</string>
+
+    <string name="set_about">关于</string>
+    <string name="set_about_body">ff-android 是 FaceFusion 默认换脸流程在高通 Hexagon NPU 上的独立离线移植版，与 FaceFusion 项目无关联，也未获其认可。处理流程、模型，以及各选项的名称、默认值和取值范围都来自 FaceFusion。</string>
+    <string name="set_about_author">FaceFusion 由 Henry Ruhs 创建。</string>
+    <string name="set_link_project">本项目的 GitHub 页面</string>
+    <string name="set_link_upstream">FaceFusion（原项目）的 GitHub 页面</string>
+    <string name="set_link_licence">上游许可证（OpenRAIL-AS）</string>
+    <string name="set_licence_note">各模型的许可证并不相同，也并非都是宽松许可：yoloface_8n 为 GPL-3.0，arcface_w600k_r50 和 inswapper_128 为非商业用途，hyperswap_1a_256 为 ResearchRAIL。</string>
+    <string name="set_support">支持</string>
+    <string name="set_support_body">ff-android 是免费的，由我一个人开发。开发费用由我自己承担：Claude Code 以及用于转换、测试模型的硬件都很昂贵。您的捐助能帮助我保持快速开发。谢谢！</string>
+    <string name="set_support_coffee">请我喝杯咖啡</string>
+    <string name="set_support_more">我的其他项目</string>
+    <string name="set_support_nightmare">在手机 NPU 上离线生成图片和视频，用节点搭建流程。</string>
+    <string name="set_support_npuforge">在手机上直接把 SD 1.5 或 SDXL 检查点转换为 NPU 模型，无需电脑。</string>
+
+    <string name="tier_v68">骁龙 888 及更早 (v68)、8 Gen 1 (v69)，或 VTCM 小于 8 MB 的芯片</string>
+    <string name="tier_v73">8 Gen 2 (v73)、8 Gen 3 (v75)，以及 SM8750 以外的 v79 芯片</string>
+    <string name="tier_v79">骁龙 8 至尊版 (SM8750)</string>
+    <string name="tier_v81">骁龙 8 至尊版 Gen 5 (v81) 及更新</string>
+    <string name="tier_v81s97">骁龙 8 Gen 5 (SM8845)</string>
+
+    <string name="notif_channel_name">模型下载</string>
+    <string name="notif_channel_desc">下载 NPU 模型时的进度</string>
+    <string name="notif_title_downloading">正在下载模型</string>
+    <string name="notif_title_ready">模型已就绪</string>
+    <string name="notif_title_failed">下载失败</string>
+    <string name="notif_preparing">正在准备…</string>
+    <string name="notif_progress">%1$s  (%2$d / %3$d MB)</string>
+    <string name="notif_file_of">第 %1$d / %2$d 个文件</string>
+    <string name="notif_cancel">取消</string>
+    <string name="notif_ready_text">人脸模型已在此设备上。</string>
+
+    <string name="set_bug_report">错误报告</string>
+    <string name="set_bug_report_body">会发送应用版本、你的设备信息、已安装的模型和运行日志。不包含任何照片或视频，并且在你选择发送方式之前不会发往任何地方。</string>
+    <string name="set_bug_report_button">分享错误报告</string>
+
+    <string name="status_share_failed">无法分享报告：%1$s</string>
+    <string name="status_cancelling">正在取消…</string>
+    <string name="status_cancelled">已取消</string>
+    <string name="status_loading_models">正在加载模型…</string>
+    <string name="status_reading_source">正在读取源人脸…</string>
+    <string name="status_swapping">正在换脸…</string>
+    <string name="status_done">完成 - %1$d KB</string>
+    <string name="status_failed">失败：%1$s</string>
+    <string name="status_target_ready_video">目标已就绪：%1$d x %2$d，%3$s</string>
+    <string name="status_voice_ready">语音音频已就绪（%1$s）</string>
+    <string name="status_voice_no_audio">该文件没有音轨</string>
+    <string name="status_cannot_read_audio">无法读取音频：%1$s</string>
+    <string name="status_target_ready_image">目标已就绪：%1$d x %2$d</string>
+    <string name="status_cannot_read_video">无法读取视频：%1$s</string>
+    <string name="status_cannot_read_image">无法读取图片</string>
+    <string name="status_saved_movies">已保存到 Movies/FaceCraft</string>
+    <string name="status_saved_pictures">已保存到 Pictures/FaceCraft</string>
+    <string name="toast_saved_to">已保存到 %1$s</string>
+    <string name="toast_models_ready">模型已就绪</string>
+    <string name="toast_download_done">下载完成</string>
+    <string name="toast_download_failed">下载失败：%1$s</string>
+    <string name="status_frame_saved">该帧已保存到 Pictures/FaceCraft</string>
+    <string name="status_save_failed">保存失败：%1$s</string>
+    <string name="status_save_frame_failed">保存该帧失败：%1$s</string>
+    <string name="status_save_first">请先保存到相册，然后再分享</string>
+    <string name="status_no_face">这一帧中没有检测到人脸</string>
+    <string name="status_cannot_read_frame">无法读取该帧</string>
+    <string name="status_cannot_read_source">无法读取源图片</string>
+    <string name="share_swapped_image">分享换脸图片</string>
+    <string name="share_swapped_video">分享换脸视频</string>
+
+
+    <!-- ==================== 新增：实时、拍摄、每个处理器的设置 ==================== -->
+    <string name="swap_remove_source">移除源人脸</string>
+    <string name="status_camera_denied">拍摄照片或视频需要相机权限</string>
+    <string name="swap_capture_photo">拍照</string>
+    <string name="swap_capture_video">录制视频</string>
+    <string name="swap_proc_settings">%1$s 设置</string>
+    <string name="swap_close">关闭</string>
+    <string name="out_delete">删除输出</string>
+    <string name="out_delete_title">删除这个输出？</string>
+    <string name="out_delete_body">渲染好的文件将从这部手机上删除。已经保存到相册的内容会保留。</string>
+    <string name="opt_fast_video">快速视频</string>
+    <string name="opt_fast_video_hint">两次人脸检测之间相隔的帧数。中间的帧改为跟踪人脸而不是重新检测，速度更快，但头部快速移动时略欠精确。仅用于视频处理：预览始终重新检测人脸。</string>
+    <string name="opt_fast_video_off">关闭</string>
+    <string name="live_title">实时</string>
+    <string name="live_models_missing">未安装模型</string>
+    <string name="live_pick_source">选择源人脸</string>
+    <string name="live_ready">就绪</string>
+    <string name="live_starting">正在启动相机…</string>
+    <string name="live_start">开始</string>
+    <string name="live_stop">停止</string>
+    <string name="live_stat">%1$s fps   %2$s</string>
+    <string name="live_faces">%1$d 张人脸</string>
+    <string name="live_no_face">无人脸</string>
+    <string name="live_source_label">源 %1$d</string>
+    <string name="live_swap">换脸</string>
+    <string name="live_swap_on">替换已启用</string>
+    <string name="live_swap_off">替换已禁用</string>
+    <string name="live_target">目标人脸</string>
+    <string name="live_stop_to_change">停止后才能更换源人脸</string>
+    <string name="live_source_hint">要叠加到实时画面上的人脸</string>
+    <string name="live_fast_mode">快速模式</string>
+    <string name="live_fast_on">跟踪开启，增强关闭，256，不同步口型</string>
+    <string name="live_fast_off">你自己的替换设置，包括人脸增强</string>
+    <string name="live_fast_confirm_title">关闭快速模式？</string>
+    <string name="live_fast_confirm_body">快速模式是实时画面能够流畅的原因。它会强制使用相机跟得上的设置：
+
+• 人脸跟踪开启：每四帧检测一次
+• 人脸增强关闭
+• pixel boost 256（不放大）
+• 口型同步关闭
+
+关闭后将改用你自己的替换设置。这属于实验性功能：1024 的人脸增强会把帧率拉到个位数，而口型同步在实时画面下没有音频可跟随。</string>
+    <string name="live_fast_confirm_ok">关闭</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_delete">删除</string>
+    <string name="status_pipe_busy">忙碌：%1$s 正在使用模型</string>
+    <string name="pipe_holder_preview">预览</string>
+    <string name="pipe_holder_swap">正在进行的替换</string>
+    <string name="pipe_holder_api">远程 API</string>
+    <string name="pipe_holder_live">实时相机</string>
+    <string name="pipe_holder_other">应用的其他部分</string>
+    <string name="swap_capture_source">拍摄源人脸</string>
+    <string name="swap_voice_record">录制语音</string>
+    <string name="swap_voice_stop">停止录制</string>
+    <string name="status_recording">正在录制…完成后点停止</string>
+    <string name="status_record_too_short">录制时间太短</string>
+    <string name="status_record_failed">无法开始录制</string>
+    <string name="status_mic_denied">录制语音需要麦克风权限</string>
+    <string name="set_tab_models">模型</string>
+    <string name="set_tab_device">设备</string>
+    <string name="set_tab_api">API</string>
+    <string name="set_tab_about">关于</string>
+    <string name="set_theme_title">主题</string>
+    <string name="set_theme_dark">深色模式</string>
+    <string name="set_theme_follow_system">跟随系统</string>
+    <string name="set_theme_desc_dark">深色</string>
+    <string name="set_theme_desc_light">浅色</string>
+    <string name="live_lens_front">前置</string>
+    <string name="live_lens_back">后置</string>
+    <string name="opt_reference_distance">匹配所选人脸</string>
+    <string name="opt_reference_distance_hint">仅在点选目标人脸后生效。数值越大匹配的人越多；越小则同一个人转头时可能不再匹配。</string>
+    <string name="swap_action_batch">替换 %1$d 个片段</string>
+    <string name="status_batch_queued">已排入 %1$d 个片段。剪裁和帧率仅适用于第一个。</string>
+    <string name="status_batch_item">第 %1$d / %2$d 个片段：%3$s</string>
+    <string name="status_batch_done">完成 %1$d 个，未替换 %2$d 个</string>
+    <string name="batch_waiting">等待中</string>
+    <string name="batch_running">进行中</string>
+    <string name="batch_done">完成</string>
+    <string name="batch_failed">失败</string>
+    <string name="batch_skipped">已跳过</string>
+    <string name="batch_remove">从队列移除</string>
+    <string name="batch_unnamed_clip">片段</string>
+    <string name="live_rec_start">录制</string>
+    <string name="live_rec_stop">停止录制</string>
+    <string name="live_rec_badge">录制</string>
+    <string name="live_mic">麦克风</string>
+    <string name="live_mic_on">录制麦克风音频，需在开始录制前设置。</string>
+    <string name="live_mic_off">仅视频，麦克风已关闭。</string>
+    <string name="live_mic_busy">使用麦克风录制实时画面前，请先停止语音录制。</string>
+    <string name="live_target_all">替换所有检测到的人脸</string>
+    <string name="live_target_one">仅替换最大的人脸</string>
+    <string name="live_target_locked">按人分配开启时已锁定</string>
+    <string name="live_assign_title">按人分配</string>
+    <string name="live_assign_off">每张人脸使用所选源</string>
+    <string name="live_assign_on">点按人脸前不会改变</string>
+    <string name="live_assign_hint">按人分配：选择源，再点按人脸。未点按的人脸保持原源。</string>
+    <string name="live_assign_set">已为该人分配源 %1$d</string>
+    <string name="live_assign_missed">无人脸，已清除选择</string>
+    <string name="live_assign_cleared">已清除分配</string>
+    <string name="live_assign_clear">清除</string>
+    <string name="live_assign_count">已分配 %1$d 人</string>
+    <string name="live_assign_help">按人分配如何使用</string>
+    <string name="live_assign_help_title">按人分配</string>
+    <string name="live_assign_help_body">1. 打开开关，画面保持当前效果。\n2. 选择一个源（源 1、源 2…）。\n3. 点按应使用该源的人，该人会被选中（白色框）并立即使用该源。\n4. 选中状态下，切换源只会改变该人，你可以为同一人尝试不同源。\n5. 为下一个人，点按他（选中会移动），或点按空白处取消选中，该人保持其最后的源，不再改变。\n\n被点按的人在整个会话中保持其源。未点按的人保持开启该模式时的效果。\n\n「清除」会移除所有分配。关闭开关则回到默认行为（所有人脸跟随源）。</string>
+    <string name="live_assign_help_gotit">知道了</string>
+    <string name="status_live_recording">正在录制实时画面。</string>
+    <string name="status_live_rec_saved">录制已保存，共 %1$d 帧。</string>
+    <string name="status_live_rec_empty">没有录制到任何内容。</string>
+    <string name="notif_batch_title">正在替换片段</string>
+    <string name="notif_batch_text">第 %1$d / %2$d 个片段：%3$s</string>
+    <string name="notif_batch_channel">批量替换</string>
+    <string name="status_batch_queued_some">已排入 %1$d 个片段。已忽略 %2$d 张照片，批量仅支持视频。</string>
+    <string name="status_batch_images_only">照片逐张替换；结果已显示在面板上。</string>
+    <string name="swap_batch_add">添加更多片段（批量）</string>
+    <string name="swap_batch_add_more">添加更多片段</string>
+    <string name="status_faces_found">检测到 %1$d 张人脸。点按嘴唇按钮，再点按人脸，选择对谁进行口型同步。</string>
+    <string name="status_reference_warming">正在准备预览，请稍后再次点按该人脸。</string>
+    <string name="batch_autosave">自动保存到相册</string>
+    <string name="batch_output_of">第 %1$d / %2$d 个片段，滑动切换</string>
+    <string name="swap_autosaved_to_gallery">已自动保存到 Movies/FaceCraft。</string>
+    <string name="batch_delete_title">删除该片段？</string>
+    <string name="batch_delete_body">%1$s 有一个尚未保存到相册的成品视频。删除片段会一并删除它。</string>
+    <string name="batch_delete_confirm">删除</string>
+    <string name="status_batch_already_queued">这些片段已在队列中。</string>
+    <string name="swap_output_settings">输出设置</string>
+    <string name="swap_output_summary">%1$s，%2$s fps</string>
+    <string name="swap_output_size">输出尺寸</string>
+    <string name="swap_size_source">与源相同</string>
+    <string name="swap_size_hint_smaller">文件更小，处理更快：整帧按此尺寸处理。这不会让人脸更清晰。</string>
+    <string name="swap_size_hint_source">片段保持原有分辨率。</string>
+    <string name="swap_size_hint_source_dims">片段保持原有尺寸 %1$d x %2$d。</string>
+    <string name="swap_size_source_at">不变 (%1$dp)</string>
+    <string name="assign_keep_original">保留本人</string>
+    <string name="live_mirror">镜像预览</string>
+    <string name="live_mirror_on">已镜像，如自拍相机</string>
+    <string name="live_mirror_off">按相机所见</string>
+    <string name="live_assign_kept">此人保留本人面孔</string>
+    <string name="swap_assign_on">点选某人之前不会有任何变化</string>
+    <string name="swap_assign_off">每张脸都使用所选源</string>
+    <string name="swap_assign_hint">先选一个源（或“保留本人”），再点下方的某个人。未点选的人使用开启此模式时所选的源。</string>
+    <string name="swap_assign_no_people">当前帧未检测到人脸。请拖动裁剪滑块到有目标人物的帧。</string>
+    <string name="swap_assign_person">人物 %1$d</string>
+    <string name="swap_assign_badge">源%1$d</string>
+    <string name="swap_assign_badge_keep">保留</string>
+    <string name="swap_assign_set">人物 %1$d 使用源 %2$d</string>
+    <string name="swap_assign_kept">人物 %1$d 保留本人面孔</string>
+    <string name="swap_assign_cleared">已清除分配</string>
+    <string name="swap_assign_failed">未找到人物 %1$d 的人脸</string>
+    <string name="swap_assign_not_ready">仍在加载，请稍后再试</string>
+    <string name="player_batch_hint">实时换脸播放只处理单个片段。清空队列后可用。</string>
+
+    <!-- ==================================== settings: which unit ncnn runs on -->
+    <string name="set_unit">图形芯片</string>
+    <string name="set_unit_note">有些手机在 GPU 上算错这些模型：应用会把墙壁和家具当成人脸并进行替换。“自动”会将本机 GPU 与其自身 CPU 比对一次，若结果不一致则改用 CPU。若仍然不正常，请手动选择 CPU，速度较慢，但一定可用。</string>
+    <string name="set_unit_auto">自动</string>
+    <string name="set_unit_gpu">GPU</string>
+    <string name="set_unit_cpu">CPU</string>
+    <string name="set_lowmem">低内存</string>
+    <string name="set_models_source">下载来源</string>
+    <string name="set_models_source_hint">hf-mirror.com 是非官方镜像，适用于无法访问或访问 Hugging Face 很慢的网络。每个文件在使用前仍会经过校验。</string>
+    <string name="set_lowmem_note">以约一半的内存构建模型，速度约慢三倍。“自动”会在内存小于 5 GB 的手机上开启：在这些手机上加载完整模型会被 Android 关闭应用。</string>
+    <string name="set_lowmem_is_on">此手机当前已开启。</string>
+    <string name="set_lowmem_is_off">此手机当前已关闭。</string>
+    <string name="set_lowmem_on">开</string>
+    <string name="set_lowmem_off">关</string>
+
+    <string name="swap_lips_pick">选择口型同步的人脸</string>
+    <string name="swap_lips_pick_on">点按人脸：这些人脸的嘴唇会动。再次点按可移除。</string>
+    <string name="swap_lips_pick_off">已关闭口型同步人脸选择</string>
+    <string name="status_lips_set">仅对该人脸进行口型同步。再次点按可移除。</string>
+    <string name="status_lips_set_many">对 %1$d 张人脸进行口型同步。再次点按其中一张可移除。</string>
+    <string name="status_lips_cleared">已恢复对所有人脸进行口型同步。</string>
+    <string name="status_lips_missed">该位置没有人脸。</string>
+    <string name="status_lips_wait_boxes">点按处还没有人脸框。请等待红色框出现，再点按人脸。</string>
+    <string name="swap_proc_face_editor">face_editor</string>
+    <string name="model_face_editor">面部编辑器与动画器</string>
+    <string name="opt_edit_group_eyes">眼睛</string>
+    <string name="opt_edit_group_mouth">嘴巴</string>
+    <string name="opt_edit_group_head">头部</string>
+    <string name="opt_edit_eyebrow_direction">眉毛方向</string>
+    <string name="opt_edit_eye_gaze_horizontal">视线左右</string>
+    <string name="opt_edit_eye_gaze_vertical">视线上下</string>
+    <string name="opt_edit_eye_open_ratio">睁眼程度</string>
+    <string name="opt_edit_lip_open_ratio">张嘴程度</string>
+    <string name="opt_edit_mouth_grim">撇嘴</string>
+    <string name="opt_edit_mouth_pout">嘟嘴</string>
+    <string name="opt_edit_mouth_purse">抿嘴</string>
+    <string name="opt_edit_mouth_smile">微笑</string>
+    <string name="opt_edit_mouth_position_horizontal">嘴巴左右</string>
+    <string name="opt_edit_mouth_position_vertical">嘴巴上下</string>
+    <string name="opt_edit_head_pitch">点头</string>
+    <string name="opt_edit_head_yaw">转头</string>
+    <string name="opt_edit_head_roll">歪头</string>
+    <string name="opt_edit_note">LivePortrait，与上游的 face_editor 相同。所有滑块为 0 时脸部保持不变，也不会额外运行。在 8 Elite 上每张脸约 0.2 秒，开启后视频处理会慢好几倍。</string>
+    <string name="opt_edit_reset">重置滑块</string>
+    <string name="swap_proc_animator">face_animator</string>
+    <string name="swap_last_processor">至少要保留一个处理器开启</string>
+    <string name="swap_pane_driver">驱动视频</string>
+    <string name="swap_driver_add">添加视频：照片中的脸会像视频里的脸一样动起来</string>
+    <string name="swap_driver_picked">驱动视频</string>
+    <string name="swap_choose_another_driver">选择其他驱动视频</string>
+    <string name="swap_remove_driver">移除驱动视频</string>
+    <string name="swap_pane_result">结果</string>
+    <string name="swap_action_run">运行</string>
+    <string name="swap_photo_video_hint">运行会用这张照片生成视频。上方窗格显示应用了其他处理器的照片。</string>
+    <string name="opt_edit_mouth_lipsync">唇形同步会在此之后重绘嘴巴，因此开启时嘴部滑块不可用。</string>
+    <string name="status_driver_no_video">该文件没有可提取动作的视频</string>
+    <string name="status_driver_ready">驱动视频已就绪</string>
+    <string name="status_cannot_read_driver">无法读取驱动视频：%1$s</string>
+    <string name="status_running">正在运行…</string>
+</resources>

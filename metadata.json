@@ -1,0 +1,8 @@
+{
+  "name": "FaceCraft",
+  "description": "On-device face swap, portrait animation, lip sync, face editing, live camera swap, batch video processing, and local remote API app for Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
