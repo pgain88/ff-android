@@ -1,22 +1,20 @@
 package com.facefusion.mobile
 
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PointF
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
-import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.os.Build
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
+import com.google.mlkit.vision.face.FaceContour
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetector
 import com.google.mlkit.vision.face.FaceDetectorOptions
@@ -50,6 +48,14 @@ object NativePipe {
         val rightEye: PointF,
         val nose: PointF,
         val mouthCenter: PointF,
+        val mouthLeft: PointF,
+        val mouthRight: PointF,
+        val mouthBottom: PointF,
+        val leftCheek: PointF,
+        val rightCheek: PointF,
+        val chin: PointF,
+        val forehead: PointF,
+        val faceContour: List<PointF>,
         val rollDeg: Float,
         val pitchDeg: Float,
         val yawDeg: Float,
@@ -60,9 +66,14 @@ object NativePipe {
         val patch: Bitmap,      // 256x256 upright aligned face crop
         val leftEye: PointF,    // in 256x256 coordinates
         val rightEye: PointF,   // in 256x256 coordinates
-        val meanR: Float,
-        val meanG: Float,
-        val meanB: Float,
+        val nose: PointF,
+        val mouthLeft: PointF,
+        val mouthRight: PointF,
+        val mouthBottom: PointF,
+        val leftCheek: PointF,
+        val rightCheek: PointF,
+        val chin: PointF,
+        val forehead: PointF,
         val embedding: FloatArray,
     )
 
@@ -120,6 +131,7 @@ object NativePipe {
         val opts = FaceDetectorOptions.Builder()
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
             .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+            .setContourMode(FaceDetectorOptions.CONTOUR_MODE_ALL)
             .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
             .setMinFaceSize(0.08f)
             .build()
@@ -470,7 +482,9 @@ object NativePipe {
 
     private fun bgrToBitmap(bgr: ByteArray, w: Int, h: Int): Bitmap {
         val argb = bgrToArgb(bgr, w, h, w, h)
-        return Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888)
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            setPixels(argb, 0, w, 0, 0, w, h)
+        }
     }
 
     private fun bitmapToBgrInto(bmp: Bitmap, bgrOut: ByteArray) {
@@ -523,20 +537,54 @@ object NativePipe {
             val ml = f.getLandmark(FaceLandmark.MOUTH_LEFT)?.position
             val mr = f.getLandmark(FaceLandmark.MOUTH_RIGHT)?.position
             val mb = f.getLandmark(FaceLandmark.MOUTH_BOTTOM)?.position
-            val mouth = if (ml != null && mr != null) {
-                PointF((ml.x + mr.x) * 0.5f, ((ml.y + mr.y) * 0.5f + (mb?.y ?: ((ml.y + mr.y) * 0.5f))) * 0.5f)
-            } else {
-                PointF(box.centerX(), box.top + box.height() * 0.76f)
-            }
+            val lc = f.getLandmark(FaceLandmark.LEFT_CHEEK)?.position
+            val rc = f.getLandmark(FaceLandmark.RIGHT_CHEEK)?.position
 
-            // Note: In screen coordinates, anatomical LEFT_EYE is typically on the viewer's right (larger X)
-            // while anatomical RIGHT_EYE is on the viewer's left (smaller X).
+            // Viewer-space normalization (left.x <= right.x)
             val viewerLeftEye = if (le.x <= re.x) le else re
             val viewerRightEye = if (le.x <= re.x) re else le
             val eyeRoll = Math.toDegrees(
                 atan2((viewerRightEye.y - viewerLeftEye.y).toDouble(),
                     (viewerRightEye.x - viewerLeftEye.x).toDouble())
             ).toFloat()
+
+            val viewerMouthLeft: PointF
+            val viewerMouthRight: PointF
+            if (ml != null && mr != null) {
+                viewerMouthLeft = if (ml.x <= mr.x) ml else mr
+                viewerMouthRight = if (ml.x <= mr.x) mr else ml
+            } else {
+                viewerMouthLeft = PointF(box.left + box.width() * 0.34f, box.top + box.height() * 0.76f)
+                viewerMouthRight = PointF(box.left + box.width() * 0.66f, box.top + box.height() * 0.76f)
+            }
+            val mouthBottom = mb ?: PointF(
+                (viewerMouthLeft.x + viewerMouthRight.x) * 0.5f,
+                (viewerMouthLeft.y + viewerMouthRight.y) * 0.5f + box.height() * 0.05f,
+            )
+            val mouth = PointF(
+                (viewerMouthLeft.x + viewerMouthRight.x) * 0.5f,
+                ((viewerMouthLeft.y + viewerMouthRight.y) * 0.5f + mouthBottom.y) * 0.5f,
+            )
+
+            val viewerLeftCheek = when {
+                lc != null && rc != null -> if (lc.x <= rc.x) lc else rc
+                else -> PointF(box.left + box.width() * 0.24f, box.top + box.height() * 0.60f)
+            }
+            val viewerRightCheek = when {
+                lc != null && rc != null -> if (lc.x <= rc.x) rc else lc
+                else -> PointF(box.left + box.width() * 0.76f, box.top + box.height() * 0.60f)
+            }
+
+            val rawContour = f.getContour(FaceContour.FACE)?.points.orEmpty()
+            val contour = if (rawContour.size >= 8) {
+                rawContour
+            } else {
+                synthesizeFaceContour(box, viewerLeftEye, viewerRightEye, mouthBottom)
+            }
+            val chin = contour.maxByOrNull { it.y }
+                ?: PointF(mouth.x, box.bottom - box.height() * 0.03f)
+            val forehead = contour.minByOrNull { it.y }
+                ?: PointF((viewerLeftEye.x + viewerRightEye.x) * 0.5f, box.top + box.height() * 0.14f)
 
             val emb = computeEmbedding(bmp, box, viewerLeftEye, viewerRightEye, nose, mouth)
             out += DetectedFace(
@@ -546,6 +594,14 @@ object NativePipe {
                 rightEye = viewerRightEye,
                 nose = nose,
                 mouthCenter = mouth,
+                mouthLeft = viewerMouthLeft,
+                mouthRight = viewerMouthRight,
+                mouthBottom = mouthBottom,
+                leftCheek = viewerLeftCheek,
+                rightCheek = viewerRightCheek,
+                chin = chin,
+                forehead = forehead,
+                faceContour = contour,
                 rollDeg = eyeRoll,
                 pitchDeg = f.headEulerAngleX,
                 yawDeg = f.headEulerAngleY,
@@ -555,6 +611,26 @@ object NativePipe {
         // Sort largest area first so slot 0 / largest face is deterministic.
         out.sortByDescending { it.box.width() * it.box.height() }
         return out
+    }
+
+    private fun synthesizeFaceContour(
+        box: RectF,
+        leftEye: PointF,
+        rightEye: PointF,
+        mouthBottom: PointF,
+    ): List<PointF> {
+        val cx = (leftEye.x + rightEye.x) * 0.5f
+        val cy = (leftEye.y + mouthBottom.y) * 0.5f
+        val rx = box.width() * 0.42f
+        val ry = box.height() * 0.46f
+        return List(20) { i ->
+            val a = (2.0 * Math.PI * i) / 20.0
+            val sx = cos(a).toFloat()
+            val sy = sin(a).toFloat()
+            // Taper jawline slightly toward chin (sy > 0)
+            val jawTaper = if (sy > 0f) 1f - 0.18f * sy * sy else 1f
+            PointF(cx + rx * sx * jawTaper, cy + ry * sy)
+        }
     }
 
     private fun computeEmbedding(
@@ -632,25 +708,24 @@ object NativePipe {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         c.drawBitmap(bmp, m, paint)
 
-        // Compute mean skin RGB inside central cheek/forehead patch
-        var sumR = 0L; var sumG = 0L; var sumB = 0L; var cnt = 0
-        for (y in 80 until 192 step 4) {
-            for (x in 72 until 184 step 4) {
-                val p = patch.getPixel(x, y)
-                sumR += (p shr 16) and 0xFF
-                sumG += (p shr 8) and 0xFF
-                sumB += p and 0xFF
-                cnt++
-            }
+        fun mapPt(pt: PointF): PointF {
+            val arr = floatArrayOf(pt.x, pt.y)
+            m.mapPoints(arr)
+            return PointF(arr[0], arr[1])
         }
-        val d = cnt.coerceAtLeast(1).toFloat()
+
         return SourceFace(
             patch = patch,
-            leftEye = PointF(patchSize * 0.32f, patchSize * 0.38f),
-            rightEye = PointF(patchSize * 0.68f, patchSize * 0.38f),
-            meanR = sumR / d,
-            meanG = sumG / d,
-            meanB = sumB / d,
+            leftEye = mapPt(face.leftEye),
+            rightEye = mapPt(face.rightEye),
+            nose = mapPt(face.nose),
+            mouthLeft = mapPt(face.mouthLeft),
+            mouthRight = mapPt(face.mouthRight),
+            mouthBottom = mapPt(face.mouthBottom),
+            leftCheek = mapPt(face.leftCheek),
+            rightCheek = mapPt(face.rightCheek),
+            chin = mapPt(face.chin),
+            forehead = mapPt(face.forehead),
             embedding = face.embedding,
         )
     }
@@ -1138,13 +1213,15 @@ object NativePipe {
         }
 
         // Render unmirrored display bitmap
-        val dispCanvas = Canvas(bmp)
-        dispCanvas.drawBitmap(
-            workBmp,
-            android.graphics.Rect(0, 0, upW, upH),
-            android.graphics.Rect(0, 0, dstW, dstH),
-            Paint(Paint.FILTER_BITMAP_FLAG)
-        )
+        if (bmp.isMutable) {
+            val dispCanvas = Canvas(bmp)
+            dispCanvas.drawBitmap(
+                workBmp,
+                android.graphics.Rect(0, 0, upW, upH),
+                android.graphics.Rect(0, 0, dstW, dstH),
+                Paint(Paint.FILTER_BITMAP_FLAG)
+            )
+        }
 
         // Write recording BGR (horizontally mirrored iff mirrorRecording)
         if (bgrOut != null && bgrOut.size >= upW * upH * 3) {
@@ -1223,13 +1300,23 @@ object NativePipe {
 
         val scaleX = ow.toFloat() / bw.coerceAtLeast(1)
         val scaleY = oh.toFloat() / bh.coerceAtLeast(1)
+        // Slight overscan zoom (1.05x) keeps rotated/shifted portrait edges borderless without black corners
+        val zoom = 1.05f
+        val maxShiftX = ow * 0.022f
+        val maxShiftY = oh * 0.022f
+        val safeShiftX = shiftX.coerceIn(-maxShiftX, maxShiftX)
+        val safeShiftY = shiftY.coerceIn(-maxShiftY, maxShiftY)
         val m = Matrix()
         m.postScale(scaleX, scaleY)
         if (faces.isNotEmpty()) {
             val cx = faces.first().box.centerX() * scaleX
             val cy = faces.first().box.centerY() * scaleY
-            m.postRotate(tiltDeg, cx, cy)
-            m.postTranslate(shiftX, shiftY)
+            m.postScale(zoom, zoom, cx, cy)
+            m.postRotate(tiltDeg.coerceIn(-6f, 6f), cx, cy)
+            m.postTranslate(safeShiftX, safeShiftY)
+        } else {
+            m.postScale(zoom, zoom, ow * 0.5f, oh * 0.5f)
+            m.postTranslate(safeShiftX, safeShiftY)
         }
         canvas.drawBitmap(baseBmp, m, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
 
@@ -1247,7 +1334,7 @@ object NativePipe {
     fun resetStats() { lastTimingLine = "detect=0ms swap=0ms" }
 
     // -------------------------------------------------------------------------
-    // Compositing & Region Effects
+    // Upgraded Face Inpainting, Mesh Warping, YCbCr Color Transfer & Effects
     // -------------------------------------------------------------------------
 
     private fun compositeSwappedFace(
@@ -1258,136 +1345,364 @@ object NativePipe {
         opts: SwapOptions,
     ) {
         val box = targetFace.box
-        val bx0 = box.left.roundToInt().coerceIn(0, targetBmp.width - 1)
-        val by0 = box.top.roundToInt().coerceIn(0, targetBmp.height - 1)
-        val bx1 = box.right.roundToInt().coerceIn(bx0 + 1, targetBmp.width)
-        val by1 = box.bottom.roundToInt().coerceIn(by0 + 1, targetBmp.height)
-        val bw = (bx1 - bx0).coerceAtLeast(2)
-        val bh = (by1 - by0).coerceAtLeast(2)
-
-        // Sample target skin mean for color adaptation
-        var tr = 0L; var tg = 0L; var tb = 0L; var cnt = 0
-        val sy0 = by0 + (bh * 0.35f).toInt()
-        val sy1 = by0 + (bh * 0.72f).toInt()
-        val sx0 = bx0 + (bw * 0.25f).toInt()
-        val sx1 = bx0 + (bw * 0.75f).toInt()
-        for (y in sy0 until sy1 step max(2, bh / 24)) {
-            for (x in sx0 until sx1 step max(2, bw / 24)) {
-                val p = targetBmp.getPixel(x, y)
-                tr += (p shr 16) and 0xFF
-                tg += (p shr 8) and 0xFF
-                tb += p and 0xFF
-                cnt++
-            }
-        }
-        val d = cnt.coerceAtLeast(1).toFloat()
-        val targetMeanR = tr / d
-        val targetMeanG = tg / d
-        val targetMeanB = tb / d
-
-        // Compute warp mapping source eyes to target eyes
-        val srcCx = (source.leftEye.x + source.rightEye.x) * 0.5f
-        val srcCy = (source.leftEye.y + source.rightEye.y) * 0.5f
-        val srcEyeDist = hypot(
-            source.rightEye.x - source.leftEye.x,
-            source.rightEye.y - source.leftEye.y
-        ).coerceAtLeast(1f)
-
-        val dstCx = (targetFace.leftEye.x + targetFace.rightEye.x) * 0.5f
-        val dstCy = (targetFace.leftEye.y + targetFace.rightEye.y) * 0.5f
-        val dstEyeDist = hypot(
-            targetFace.rightEye.x - targetFace.leftEye.x,
-            targetFace.rightEye.y - targetFace.leftEye.y
-        ).coerceAtLeast(bw * 0.28f)
-        val scale = dstEyeDist / srcEyeDist
-
         val pad = opts.maskPadding
         val padTop = (pad.getOrElse(0) { 0 } / 100f).coerceIn(0f, 0.45f)
         val padRight = (pad.getOrElse(1) { 0 } / 100f).coerceIn(0f, 0.45f)
         val padBottom = (pad.getOrElse(2) { 0 } / 100f).coerceIn(0f, 0.45f)
         val padLeft = (pad.getOrElse(3) { 0 } / 100f).coerceIn(0f, 0.45f)
 
-        val maskLeft = box.left + bw * padLeft * 0.5f
-        val maskTop = box.top + bh * padTop * 0.5f
-        val maskRight = box.right - bw * padRight * 0.5f
-        val maskBottom = box.bottom - bh * padBottom * 0.5f
-        if (maskRight <= maskLeft + 2f || maskBottom <= maskTop + 2f) return
+        // Expand slightly around contour for smooth blur falloff while clamped to target bounds
+        val marginX = box.width() * 0.08f
+        val marginY = box.height() * 0.08f
+        val bx0 = (box.left - marginX).roundToInt().coerceIn(0, targetBmp.width - 1)
+        val by0 = (box.top - marginY).roundToInt().coerceIn(0, targetBmp.height - 1)
+        val bx1 = (box.right + marginX).roundToInt().coerceIn(bx0 + 1, targetBmp.width)
+        val by1 = (box.bottom + marginY).roundToInt().coerceIn(by0 + 1, targetBmp.height)
+        val bw = bx1 - bx0
+        val bh = by1 - by0
+        if (bw < 8 || bh < 8) return
 
-        val layerRect = RectF(box.left, box.top, box.right, box.bottom)
-        val savedLayer = canvas.saveLayer(layerRect, null)
+        val maxWorkDim = (256 * opts.pixelBoost.coerceIn(1, 4)).coerceAtMost(512)
+        val scaleToWork = if (max(bw, bh) > maxWorkDim) maxWorkDim.toFloat() / max(bw, bh) else 1f
+        val pw = (bw * scaleToWork).roundToInt().coerceAtLeast(16)
+        val ph = (bh * scaleToWork).roundToInt().coerceAtLeast(16)
+        val sx = pw.toFloat() / bw
+        val sy = ph.toFloat() / bh
 
-        val warp = Matrix()
-        warp.postTranslate(-srcCx, -srcCy)
-        warp.postRotate(targetFace.rollDeg)
-        warp.postScale(scale, scale)
-        warp.postTranslate(dstCx, dstCy)
+        fun toLocal(p: PointF): PointF = PointF((p.x - bx0) * sx, (p.y - by0) * sy)
 
-        // Color & swapper variant adaptation
-        val variantWarmth = when (opts.swapper) {
-            "hyperswap_1b" -> 1.03f
-            "hyperswap_1c" -> 0.98f
-            else -> 1.00f
+        val tgtLeftEye = toLocal(targetFace.leftEye)
+        val tgtRightEye = toLocal(targetFace.rightEye)
+        val srcCx = (source.leftEye.x + source.rightEye.x) * 0.5f
+        val srcCy = (source.leftEye.y + source.rightEye.y) * 0.5f
+        val srcEyeDist = hypot(
+            source.rightEye.x - source.leftEye.x,
+            source.rightEye.y - source.leftEye.y,
+        ).coerceAtLeast(1f)
+
+        val dstCx = (tgtLeftEye.x + tgtRightEye.x) * 0.5f
+        val dstCy = (tgtLeftEye.y + tgtRightEye.y) * 0.5f
+        val dstEyeDist = hypot(
+            tgtRightEye.x - tgtLeftEye.x,
+            tgtRightEye.y - tgtLeftEye.y,
+        ).coerceAtLeast(pw * 0.24f)
+        val baseScale = dstEyeDist / srcEyeDist
+
+        val baseM = Matrix().apply {
+            postTranslate(-srcCx, -srcCy)
+            postRotate(targetFace.rollDeg)
+            postScale(baseScale, baseScale)
+            postTranslate(dstCx, dstCy)
         }
-        val matchStrength = 0.65f
-        val rScale = (1f + matchStrength * ((targetMeanR / source.meanR.coerceAtLeast(16f)) - 1f))
-            .coerceIn(0.65f, 1.5f) * variantWarmth
-        val gScale = (1f + matchStrength * ((targetMeanG / source.meanG.coerceAtLeast(16f)) - 1f))
-            .coerceIn(0.65f, 1.5f)
-        val bScale = (1f + matchStrength * ((targetMeanB / source.meanB.coerceAtLeast(16f)) - 1f))
-            .coerceIn(0.65f, 1.5f)
 
-        val cm = ColorMatrix(
-            floatArrayOf(
-                rScale, 0f, 0f, 0f, 0f,
-                0f, gScale, 0f, 0f, 0f,
-                0f, 0f, bScale, 0f, 0f,
-                0f, 0f, 0f, 1f, 0f,
-            )
+        // Multi-point facial landmark correspondence (eyes, nose, mouth, cheeks, chin, forehead)
+        val srcCtrl = arrayOf(
+            source.leftEye,
+            source.rightEye,
+            source.nose,
+            source.mouthLeft,
+            source.mouthRight,
+            source.mouthBottom,
+            source.leftCheek,
+            source.rightCheek,
+            source.chin,
+            source.forehead,
         )
-        if (opts.faceEnhance) {
-            val contrast = 1f + opts.enhanceBlend * 0.12f
-            val shift = -128f * (contrast - 1f)
-            cm.postConcat(
-                ColorMatrix(
-                    floatArrayOf(
-                        contrast, 0f, 0f, 0f, shift,
-                        0f, contrast, 0f, 0f, shift,
-                        0f, 0f, contrast, 0f, shift,
-                        0f, 0f, 0f, 1f, 0f,
-                    )
-                )
-            )
+        val tgtCtrl = arrayOf(
+            tgtLeftEye,
+            tgtRightEye,
+            toLocal(targetFace.nose),
+            toLocal(targetFace.mouthLeft),
+            toLocal(targetFace.mouthRight),
+            toLocal(targetFace.mouthBottom),
+            toLocal(targetFace.leftCheek),
+            toLocal(targetFace.rightCheek),
+            toLocal(targetFace.chin),
+            toLocal(targetFace.forehead),
+        )
+
+        val maxDisp = max(pw, ph) * 0.22f
+        val affX = FloatArray(srcCtrl.size)
+        val affY = FloatArray(srcCtrl.size)
+        val dispX = FloatArray(srcCtrl.size)
+        val dispY = FloatArray(srcCtrl.size)
+        val tmpPt = FloatArray(2)
+        for (i in srcCtrl.indices) {
+            tmpPt[0] = srcCtrl[i].x
+            tmpPt[1] = srcCtrl[i].y
+            baseM.mapPoints(tmpPt)
+            affX[i] = tmpPt[0]
+            affY[i] = tmpPt[1]
+            val dx = tgtCtrl[i].x - tmpPt[0]
+            val dy = tgtCtrl[i].y - tmpPt[1]
+            val mag = hypot(dx, dy)
+            if (mag > maxDisp && mag > 1e-3f) {
+                val k = maxDisp / mag
+                dispX[i] = dx * k
+                dispY[i] = dy * k
+            } else {
+                dispX[i] = dx
+                dispY[i] = dy
+            }
         }
 
-        val alphaWeight = (0.35f + opts.weight.coerceIn(0f, 1f) * 0.60f).coerceIn(0.15f, 0.97f)
-        val facePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            alpha = (alphaWeight * 255).roundToInt()
-            colorFilter = ColorMatrixColorFilter(cm)
+        // Build 16x16 IDW-warped mesh from source 256x256 patch -> local target space
+        val meshN = 16
+        val verts = FloatArray((meshN + 1) * (meshN + 1) * 2)
+        val sigmaSq = (dstEyeDist * 0.72f).let { it * it }.coerceAtLeast(16f)
+        val srcSize = source.patch.width.toFloat()
+        var vi = 0
+        for (gy in 0..meshN) {
+            val v = gy.toFloat() / meshN * srcSize
+            for (gx in 0..meshN) {
+                val u = gx.toFloat() / meshN * srcSize
+                tmpPt[0] = u
+                tmpPt[1] = v
+                baseM.mapPoints(tmpPt)
+                val px = tmpPt[0]
+                val py = tmpPt[1]
+                var sumW = 0f
+                var shiftX = 0f
+                var shiftY = 0f
+                for (k in srcCtrl.indices) {
+                    val rx = px - affX[k]
+                    val ry = py - affY[k]
+                    val w = 1f / (rx * rx + ry * ry + sigmaSq)
+                    sumW += w
+                    shiftX += w * dispX[k]
+                    shiftY += w * dispY[k]
+                }
+                val invW = if (sumW > 1e-8f) 1f / sumW else 0f
+                verts[vi++] = px + shiftX * invW
+                verts[vi++] = py + shiftY * invW
+            }
         }
-        canvas.drawBitmap(source.patch, warp, facePaint)
 
-        // Apply elliptical radial alpha mask (feather controlled by maskBlur)
-        val mcx = (maskLeft + maskRight) * 0.5f
-        val mcy = (maskTop + maskBottom) * 0.5f
-        val rx = (maskRight - maskLeft) * 0.5f
-        val ry = (maskBottom - maskTop) * 0.5f
-        val radius = max(rx, ry).coerceAtLeast(2f)
-        val featherStart = (1f - opts.maskBlur.coerceIn(0.05f, 0.95f) * 0.72f).coerceIn(0.12f, 0.94f)
+        val warpedSrcBmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+        Canvas(warpedSrcBmp).drawBitmapMesh(
+            source.patch,
+            meshN,
+            meshN,
+            verts,
+            0,
+            null,
+            0,
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+        )
 
+        // Build contour-guided soft inpainting mask
+        val contourPts = targetFace.faceContour.map(::toLocal)
+        val cCx = contourPts.sumOf { it.x.toDouble() }.toFloat() / contourPts.size.coerceAtLeast(1)
+        val cCy = contourPts.sumOf { it.y.toDouble() }.toFloat() / contourPts.size.coerceAtLeast(1)
+
+        val contourPath = Path()
+        contourPts.forEachIndexed { idx, pt ->
+            val dx = pt.x - cCx
+            val dy = pt.y - cCy
+            val padFactorX = if (dx < 0f) 1f - padLeft else 1f - padRight
+            val padFactorY = if (dy < 0f) 1f - padTop else 1f - padBottom
+            // Slightly tuck forehead/jaw contour inward (0.94x) so hair/ears/collar never clip
+            val mx = cCx + dx * 0.94f * padFactorX
+            val my = cCy + dy * 0.94f * padFactorY
+            if (idx == 0) contourPath.moveTo(mx, my) else contourPath.lineTo(mx, my)
+        }
+        contourPath.close()
+
+        val maskBmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+        val blurPx = (min(pw, ph) * (0.045f + opts.maskBlur.coerceIn(0.05f, 0.95f) * 0.13f))
+            .coerceIn(2f, 34f)
         val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-            shader = RadialGradient(
-                mcx, mcy, radius,
-                intArrayOf(Color.WHITE, Color.WHITE, Color.TRANSPARENT),
-                floatArrayOf(0f, featherStart, 1f),
-                Shader.TileMode.CLAMP,
-            )
+            color = Color.WHITE
+            style = Paint.Style.FILL
+            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
         }
-        canvas.save()
-        canvas.scale(rx / radius, ry / radius, mcx, mcy)
-        canvas.drawCircle(mcx, mcy, radius, maskPaint)
-        canvas.restore()
-        canvas.restoreToCount(savedLayer)
+        Canvas(maskBmp).drawPath(contourPath, maskPaint)
+
+        // Read target patch at (pw, ph)
+        val tgtLocalBmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+        Canvas(tgtLocalBmp).drawBitmap(
+            targetBmp,
+            Rect(bx0, by0, bx1, by1),
+            Rect(0, 0, pw, ph),
+            Paint(Paint.FILTER_BITMAP_FLAG),
+        )
+
+        val count = pw * ph
+        val srcPx = IntArray(count)
+        val tgtPx = IntArray(count)
+        val maskPx = IntArray(count)
+        warpedSrcBmp.getPixels(srcPx, 0, pw, 0, 0, pw, ph)
+        tgtLocalBmp.getPixels(tgtPx, 0, pw, 0, 0, pw, ph)
+        maskBmp.getPixels(maskPx, 0, pw, 0, 0, pw, ph)
+
+        // Compute YCbCr stats + spatial lighting gradient on interior face pixels
+        var sumSY = 0.0; var sumSY2 = 0.0; var sumSCb = 0.0; var sumSCr = 0.0
+        var sumTY = 0.0; var sumTY2 = 0.0; var sumTCb = 0.0; var sumTCr = 0.0
+        var nCore = 0
+        var gradSW = 0.0; var gradTW = 0.0
+        var gradSX = 0.0; var gradTX = 0.0
+        var gradSY = 0.0; var gradTY = 0.0
+
+        val srcY = FloatArray(count)
+        val srcCb = FloatArray(count)
+        val srcCr = FloatArray(count)
+        val tgtY = FloatArray(count)
+        val tgtCb = FloatArray(count)
+        val tgtCr = FloatArray(count)
+        val alphaMask = FloatArray(count)
+
+        val halfW = (pw * 0.5f).coerceAtLeast(1f)
+        val halfH = (ph * 0.5f).coerceAtLeast(1f)
+
+        for (y in 0 until ph) {
+            val ny = ((y - halfH) / halfH).toDouble()
+            val rowOff = y * pw
+            for (x in 0 until pw) {
+                val i = rowOff + x
+                val ma = ((maskPx[i] ushr 24) and 0xFF) / 255f
+                val sa = ((srcPx[i] ushr 24) and 0xFF) / 255f
+                val a = ma * sa
+                alphaMask[i] = a
+                if (a <= 0.005f) continue
+
+                val sp = srcPx[i]
+                val sr = ((sp ushr 16) and 0xFF).toFloat()
+                val sg = ((sp ushr 8) and 0xFF).toFloat()
+                val sb = (sp and 0xFF).toFloat()
+                val syVal = 0.299f * sr + 0.587f * sg + 0.114f * sb
+                val scbVal = -0.168736f * sr - 0.331264f * sg + 0.5f * sb
+                val scrVal = 0.5f * sr - 0.418688f * sg - 0.081312f * sb
+                srcY[i] = syVal
+                srcCb[i] = scbVal
+                srcCr[i] = scrVal
+
+                val tp = tgtPx[i]
+                val tr = ((tp ushr 16) and 0xFF).toFloat()
+                val tg = ((tp ushr 8) and 0xFF).toFloat()
+                val tb = (tp and 0xFF).toFloat()
+                val tyVal = 0.299f * tr + 0.587f * tg + 0.114f * tb
+                val tcbVal = -0.168736f * tr - 0.331264f * tg + 0.5f * tb
+                val tcrVal = 0.5f * tr - 0.418688f * tg - 0.081312f * tb
+                tgtY[i] = tyVal
+                tgtCb[i] = tcbVal
+                tgtCr[i] = tcrVal
+
+                if (a > 0.45f) {
+                    sumSY += syVal; sumSY2 += syVal * syVal; sumSCb += scbVal; sumSCr += scrVal
+                    sumTY += tyVal; sumTY2 += tyVal * tyVal; sumTCb += tcbVal; sumTCr += tcrVal
+                    nCore++
+                    val nx = ((x - halfW) / halfW).toDouble()
+                    gradSX += nx * syVal; gradSY += ny * syVal; gradSW += nx * nx + ny * ny
+                    gradTX += nx * tyVal; gradTY += ny * tyVal; gradTW += nx * nx + ny * ny
+                }
+            }
+        }
+
+        if (nCore == 0) return
+
+        val invN = 1.0 / nCore
+        val meanSY = (sumSY * invN).toFloat()
+        val meanTY = (sumTY * invN).toFloat()
+        val stdSY = sqrt((sumSY2 * invN - meanSY * meanSY).coerceAtLeast(16.0)).toFloat()
+        val stdTY = sqrt((sumTY2 * invN - meanTY * meanTY).coerceAtLeast(16.0)).toFloat()
+        val yGain = (stdTY / stdSY).coerceIn(0.68f, 1.38f)
+
+        val dCb = ((sumTCb - sumSCb) * invN).toFloat()
+        val dCr = ((sumTCr - sumSCr) * invN).toFloat()
+        val chromaTransfer = 0.85f
+        val variantCrShift = when (opts.swapper) {
+            "hyperswap_1b" -> 2.5f
+            "hyperswap_1c" -> -1.5f
+            else -> 0f
+        }
+
+        // Directional illumination tilt (left-right and top-bottom shading difference)
+        val normG = (gradTW * 0.5).coerceAtLeast(1.0)
+        val lightSlopeX = (((gradTX - gradSX) / normG) * 0.65).toFloat().coerceIn(-36f, 36f)
+        val lightSlopeY = (((gradTY - gradSY) / normG) * 0.55).toFloat().coerceIn(-28f, 28f)
+
+        val adjY = FloatArray(count)
+        val adjCb = FloatArray(count)
+        val adjCr = FloatArray(count)
+
+        for (y in 0 until ph) {
+            val ny = (y - halfH) / halfH
+            val rowOff = y * pw
+            for (x in 0 until pw) {
+                val i = rowOff + x
+                val a = alphaMask[i]
+                if (a <= 0.005f) continue
+                val nx = (x - halfW) / halfW
+                var yVal = meanTY + (srcY[i] - meanSY) * yGain + nx * lightSlopeX + ny * lightSlopeY
+                var cbVal = srcCb[i] + dCb * chromaTransfer
+                var crVal = srcCr[i] + dCr * chromaTransfer + variantCrShift
+
+                // Boundary harmonization in feather band eliminates edge color rings
+                if (a < 0.72f) {
+                    val edgeMix = ((0.72f - a) / 0.72f) * 0.55f
+                    yVal += (tgtY[i] - yVal) * edgeMix
+                    cbVal += (tgtCb[i] - cbVal) * edgeMix
+                    crVal += (tgtCr[i] - crVal) * edgeMix
+                }
+
+                adjY[i] = yVal.coerceIn(0f, 255f)
+                adjCb[i] = cbVal.coerceIn(-128f, 128f)
+                adjCr[i] = crVal.coerceIn(-128f, 128f)
+            }
+        }
+
+        // Unsharp-mask detail enhancement when Face Enhancer is enabled
+        if (opts.faceEnhance && opts.enhanceBlend > 0.01f && pw >= 3 && ph >= 3) {
+            val sharpStrength = opts.enhanceBlend.coerceIn(0f, 1f) * 0.85f
+            val baseY = adjY.copyOf()
+            for (y in 1 until ph - 1) {
+                val r0 = (y - 1) * pw
+                val r1 = y * pw
+                val r2 = (y + 1) * pw
+                for (x in 1 until pw - 1) {
+                    val i = r1 + x
+                    if (alphaMask[i] <= 0.08f) continue
+                    val blur = (
+                        baseY[r0 + x - 1] + baseY[r0 + x] + baseY[r0 + x + 1] +
+                        baseY[r1 + x - 1] + baseY[r1 + x] + baseY[r1 + x + 1] +
+                        baseY[r2 + x - 1] + baseY[r2 + x] + baseY[r2 + x + 1]
+                    ) / 9f
+                    val detail = (baseY[i] - blur).coerceIn(-28f, 28f)
+                    adjY[i] = (baseY[i] + detail * sharpStrength).coerceIn(0f, 255f)
+                }
+            }
+        }
+
+        // Blend harmonized source back onto target pixels inside local patch
+        val blendWeight = (0.35f + opts.weight.coerceIn(0f, 1f) * 0.65f).coerceIn(0.15f, 1f)
+        for (i in 0 until count) {
+            val a = alphaMask[i] * blendWeight
+            if (a <= 0.005f) continue
+            val yOut = adjY[i]
+            val cbOut = adjCb[i]
+            val crOut = adjCr[i]
+            val sr = (yOut + 1.402f * crOut).coerceIn(0f, 255f)
+            val sg = (yOut - 0.344136f * cbOut - 0.714136f * crOut).coerceIn(0f, 255f)
+            val sb = (yOut + 1.772f * cbOut).coerceIn(0f, 255f)
+
+            val tp = tgtPx[i]
+            val tr = ((tp ushr 16) and 0xFF).toFloat()
+            val tg = ((tp ushr 8) and 0xFF).toFloat()
+            val tb = (tp and 0xFF).toFloat()
+
+            val r = (tr + (sr - tr) * a).roundToInt().coerceIn(0, 255)
+            val g = (tg + (sg - tg) * a).roundToInt().coerceIn(0, 255)
+            val b = (tb + (sb - tb) * a).roundToInt().coerceIn(0, 255)
+            tgtPx[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+
+        tgtLocalBmp.setPixels(tgtPx, 0, pw, 0, 0, pw, ph)
+        canvas.drawBitmap(
+            tgtLocalBmp,
+            Rect(0, 0, pw, ph),
+            Rect(bx0, by0, bx1, by1),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+        )
     }
 
     private fun applyLipSyncModulation(
@@ -1397,15 +1712,58 @@ object NativePipe {
         energy: Float,
         weight: Float,
     ) {
-        val mw = (face.box.width() * 0.24f).coerceIn(6f, bmp.width * 0.4f)
-        val mh = (face.box.height() * (0.04f + energy * weight * 0.11f)).coerceIn(2f, bmp.height * 0.2f)
-        val mx = face.mouthCenter.x
-        val my = face.mouthCenter.y
-        val cavityPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb((energy * weight * 145f).roundToInt().coerceIn(0, 180), 48, 20, 22)
+        val openAmount = (energy * weight).coerceIn(0f, 1.2f)
+        if (openAmount < 0.03f) return
+
+        val padX = (face.box.width() * 0.32f).coerceAtLeast(16f)
+        val padY = (face.box.height() * 0.24f).coerceAtLeast(16f)
+        val rx0 = (face.mouthCenter.x - padX).roundToInt().coerceIn(0, bmp.width - 1)
+        val ry0 = (face.mouthCenter.y - padY * 0.55f).roundToInt().coerceIn(0, bmp.height - 1)
+        val rx1 = (face.mouthCenter.x + padX).roundToInt().coerceIn(rx0 + 2, bmp.width)
+        val ry1 = (face.mouthCenter.y + padY * 1.15f).roundToInt().coerceIn(ry0 + 2, bmp.height)
+        val rw = rx1 - rx0
+        val rh = ry1 - ry0
+        if (rw < 8 || rh < 8) return
+
+        val crop = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
+        Canvas(crop).drawBitmap(bmp, Rect(rx0, ry0, rx1, ry1), Rect(0, 0, rw, rh), null)
+
+        // Mesh-warp lower lip & chin downward smoothly for realistic mouth opening
+        val meshN = 8
+        val verts = FloatArray((meshN + 1) * (meshN + 1) * 2)
+        val mcx = (face.mouthCenter.x - rx0)
+        val mcy = (face.mouthCenter.y - ry0)
+        val maxDrop = face.box.height() * 0.075f * openAmount
+        var vi = 0
+        for (gy in 0..meshN) {
+            val y = gy.toFloat() / meshN * rh
+            val dyNorm = (y - mcy) / (rh * 0.5f).coerceAtLeast(1f)
+            for (gx in 0..meshN) {
+                val x = gx.toFloat() / meshN * rw
+                val dxNorm = (x - mcx) / (rw * 0.5f).coerceAtLeast(1f)
+                val edgeFade = (1f - dxNorm * dxNorm).coerceIn(0f, 1f) *
+                    (1f - dyNorm * dyNorm).coerceIn(0f, 1f)
+                val lowerBias = if (dyNorm > -0.05f) ((dyNorm + 0.05f) * 1.2f).coerceIn(0f, 1f) else 0f
+                verts[vi++] = x
+                verts[vi++] = (y + maxDrop * edgeFade * lowerBias).coerceIn(0f, rh.toFloat())
+            }
         }
-        val oval = RectF(mx - mw, my - mh * 0.55f, mx + mw, my + mh * 0.75f)
-        canvas.drawOval(oval, cavityPaint)
+
+        val warped = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
+        val wc = Canvas(warped)
+        wc.drawBitmapMesh(crop, meshN, meshN, verts, 0, null, 0, Paint(Paint.FILTER_BITMAP_FLAG))
+
+        // Subtle feathered inner mouth shadow inside opened slit
+        val slitW = (hypot(face.mouthRight.x - face.mouthLeft.x, face.mouthRight.y - face.mouthLeft.y) * 0.42f)
+            .coerceIn(rw * 0.18f, rw * 0.44f)
+        val slitH = (maxDrop * 0.42f).coerceIn(1.5f, rh * 0.22f)
+        val slitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((openAmount * 125f).roundToInt().coerceIn(0, 140), 34, 14, 16)
+            maskFilter = BlurMaskFilter((slitH * 0.6f).coerceAtLeast(1.5f), BlurMaskFilter.Blur.NORMAL)
+        }
+        wc.drawOval(RectF(mcx - slitW, mcy - slitH * 0.3f, mcx + slitW, mcy + slitH), slitPaint)
+
+        canvas.drawBitmap(warped, rx0.toFloat(), ry0.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
     }
 
     private fun applyFaceEditRegion(
@@ -1414,23 +1772,113 @@ object NativePipe {
         face: DetectedFace,
         opts: SwapOptions,
     ) {
-        // Subtle smile / tone micro-overlay driven by the 14 editor sliders
-        val smile = opts.editor.getOrElse(8) { 0f }
-        if (abs(smile) > 0.05f) {
-            val mw = face.box.width() * 0.22f
-            val lift = -smile * face.box.height() * 0.03f
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(45, 255, 220, 205)
-                style = Paint.Style.STROKE
-                strokeWidth = (face.box.width() * 0.025f).coerceAtLeast(1.5f)
+        val e = opts.editor
+        if (e.all { abs(it) <= 0.01f }) return
+
+        val bx0 = face.box.left.roundToInt().coerceIn(0, bmp.width - 1)
+        val by0 = face.box.top.roundToInt().coerceIn(0, bmp.height - 1)
+        val bx1 = face.box.right.roundToInt().coerceIn(bx0 + 4, bmp.width)
+        val by1 = face.box.bottom.roundToInt().coerceIn(by0 + 4, bmp.height)
+        val bw = bx1 - bx0
+        val bh = by1 - by0
+        if (bw < 16 || bh < 16) return
+
+        val crop = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        Canvas(crop).drawBitmap(bmp, Rect(bx0, by0, bx1, by1), Rect(0, 0, bw, bh), null)
+
+        val lEyeX = face.leftEye.x - bx0
+        val lEyeY = face.leftEye.y - by0
+        val rEyeX = face.rightEye.x - bx0
+        val rEyeY = face.rightEye.y - by0
+        val mLeftX = face.mouthLeft.x - bx0
+        val mLeftY = face.mouthLeft.y - by0
+        val mRightX = face.mouthRight.x - bx0
+        val mRightY = face.mouthRight.y - by0
+        val mCx = face.mouthCenter.x - bx0
+        val mCy = face.mouthCenter.y - by0
+
+        val browRaise = e.getOrElse(0) { 0f }
+        val gazeX = e.getOrElse(1) { 0f }
+        val gazeY = e.getOrElse(2) { 0f }
+        val eyeOpen = e.getOrElse(3) { 0f }
+        val lipOpen = e.getOrElse(4) { 0f }
+        val grim = e.getOrElse(5) { 0f }
+        val pout = e.getOrElse(6) { 0f }
+        val purse = e.getOrElse(7) { 0f }
+        val smile = e.getOrElse(8) { 0f }
+        val mouthShiftX = e.getOrElse(9) { 0f }
+        val mouthShiftY = e.getOrElse(10) { 0f }
+        val headPitch = e.getOrElse(11) { 0f }
+        val headYaw = e.getOrElse(12) { 0f }
+        val headRoll = e.getOrElse(13) { 0f }
+
+        val meshN = 12
+        val verts = FloatArray((meshN + 1) * (meshN + 1) * 2)
+        val eyeRadSq = (bw * 0.16f).let { it * it }.coerceAtLeast(16f)
+        val browRadSq = (bw * 0.18f).let { it * it }.coerceAtLeast(16f)
+        val mouthRadSq = (bw * 0.24f).let { it * it }.coerceAtLeast(25f)
+        val fCx = bw * 0.5f
+        val fCy = bh * 0.5f
+
+        var vi = 0
+        for (gy in 0..meshN) {
+            val y = gy.toFloat() / meshN * bh
+            val ny = (y - fCy) / (bh * 0.5f).coerceAtLeast(1f)
+            for (gx in 0..meshN) {
+                val x = gx.toFloat() / meshN * bw
+                val nx = (x - fCx) / (bw * 0.5f).coerceAtLeast(1f)
+                // Fade deformations smoothly to 0 on the bounding box border
+                val borderFade = (1f - nx * nx).coerceIn(0f, 1f) * (1f - ny * ny).coerceIn(0f, 1f)
+
+                var dx = 0f
+                var dy = 0f
+
+                // Head pitch/yaw/roll localized 2.5D mesh turn/nod/tilt
+                dx += headYaw * bw * 0.055f * borderFade
+                dy += headPitch * bh * 0.055f * borderFade
+                if (abs(headRoll) > 0.01f) {
+                    val ang = headRoll * 0.18f * borderFade
+                    dx += -(y - fCy) * ang
+                    dy += (x - fCx) * ang
+                }
+
+                // Eyebrow direction (above eyes)
+                if (abs(browRaise) > 0.01f) {
+                    val lBrowW = kotlin.math.exp(-((x - lEyeX) * (x - lEyeX) + (y - (lEyeY - bh * 0.11f)) * (y - (lEyeY - bh * 0.11f))) / browRadSq)
+                    val rBrowW = kotlin.math.exp(-((x - rEyeX) * (x - rEyeX) + (y - (rEyeY - bh * 0.11f)) * (y - (rEyeY - bh * 0.11f))) / browRadSq)
+                    dy -= browRaise * bh * 0.045f * (lBrowW + rBrowW).coerceAtMost(1f)
+                }
+
+                // Eyes open + eye gaze
+                if (abs(eyeOpen) > 0.01f || abs(gazeX) > 0.01f || abs(gazeY) > 0.01f) {
+                    val lW = kotlin.math.exp(-((x - lEyeX) * (x - lEyeX) + (y - lEyeY) * (y - lEyeY)) / eyeRadSq)
+                    val rW = kotlin.math.exp(-((x - rEyeX) * (x - rEyeX) + (y - rEyeY) * (y - rEyeY)) / eyeRadSq)
+                    val eW = (lW + rW).coerceAtMost(1f)
+                    dx += gazeX * bw * 0.025f * eW
+                    dy += gazeY * bh * 0.02f * eW
+                    dy += (y - lEyeY) * (-eyeOpen * 0.22f) * lW + (y - rEyeY) * (-eyeOpen * 0.22f) * rW
+                }
+
+                // Mouth expressions: smile, grim, pout, purse, lipOpen, horizontal/vertical shift
+                val mW = kotlin.math.exp(-((x - mCx) * (x - mCx) + (y - mCy) * (y - mCy)) / mouthRadSq)
+                val lcW = kotlin.math.exp(-((x - mLeftX) * (x - mLeftX) + (y - mLeftY) * (y - mLeftY)) / (mouthRadSq * 0.55f))
+                val rcW = kotlin.math.exp(-((x - mRightX) * (x - mRightX) + (y - mRightY) * (y - mRightY)) / (mouthRadSq * 0.55f))
+                val cornersW = (lcW + rcW).coerceAtMost(1f)
+
+                dx += mouthShiftX * bw * 0.04f * mW
+                dy += mouthShiftY * bh * 0.04f * mW
+                // Smile widens and lifts corners; grim drops corners; purse narrows mouth
+                dx += (x - mCx) * ((smile * 0.14f - purse * 0.18f) * mW)
+                dy -= (smile * 0.045f - grim * 0.04f) * bh * cornersW
+                dy += (y - mCy) * ((-lipOpen * 0.25f - pout * 0.10f) * mW)
+
+                verts[vi++] = (x + dx * borderFade).coerceIn(0f, bw.toFloat())
+                verts[vi++] = (y + dy * borderFade).coerceIn(0f, bh.toFloat())
             }
-            canvas.drawLine(
-                face.mouthCenter.x - mw,
-                face.mouthCenter.y + lift,
-                face.mouthCenter.x + mw,
-                face.mouthCenter.y + lift,
-                paint,
-            )
         }
+
+        val edited = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        Canvas(edited).drawBitmapMesh(crop, meshN, meshN, verts, 0, null, 0, Paint(Paint.FILTER_BITMAP_FLAG))
+        canvas.drawBitmap(edited, bx0.toFloat(), by0.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
     }
 }

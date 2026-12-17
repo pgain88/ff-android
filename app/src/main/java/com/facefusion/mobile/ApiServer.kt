@@ -334,7 +334,9 @@ class ApiServer(
                 return@withPipeline
             }
             val argb = NativePipe.bgrToArgb(bgr, w, h, w, h)
-            val outBmp = Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888)
+            val outBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                setPixels(argb, 0, w, 0, 0, w, h)
+            }
             val png = ByteArrayOutputStream()
             outBmp.compress(Bitmap.CompressFormat.PNG, 100, png)
             respond(out, 200, "image/png", png.toByteArray())

@@ -68,10 +68,10 @@ class PreviewEngine {
                     val dw = (w * sc).toInt().coerceAtLeast(1)
                     val dh = (h * sc).toInt().coerceAtLeast(1)
                     runCatching {
-                        Bitmap.createBitmap(
-                            NativePipe.bgrToArgb(bgr, w, h, dw, dh),
-                            dw, dh, Bitmap.Config.ARGB_8888
-                        )
+                        val argb = NativePipe.bgrToArgb(bgr, w, h, dw, dh)
+                        Bitmap.createBitmap(dw, dh, Bitmap.Config.ARGB_8888).apply {
+                            setPixels(argb, 0, dw, 0, 0, dw, dh)
+                        }
                     }.getOrNull()
                 }
             }
@@ -220,7 +220,7 @@ class PreviewEngine {
             return@withContext Swapped(null, 0, "Pipeline is not loaded")
         }
         runCatching {
-            val soft = frame.copy(Bitmap.Config.ARGB_8888, false)
+            val soft = frame.asArgb8888() ?: return@runCatching Swapped(null, 0, "Bitmap conversion failed")
             val w = soft.width
             val h = soft.height
             val px = IntArray(w * h)
@@ -239,7 +239,10 @@ class PreviewEngine {
             if (faces == 0) return@runCatching Swapped(null, 0, null)
 
             val out = NativePipe.bgrToArgb(bgr, w, h, w, h)
-            Swapped(Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888), faces)
+            val outBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                setPixels(out, 0, w, 0, 0, w, h)
+            }
+            Swapped(outBmp, faces)
         }.getOrElse { Swapped(null, 0, it.message ?: "preview failed") }
     }
 

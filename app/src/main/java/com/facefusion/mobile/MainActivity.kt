@@ -1978,40 +1978,83 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                Screen.Settings -> SettingsScreen(
-                    sections = modelSections,
-                    guidanceTier = guidanceTier,
-                    onSelectGuidanceTier = { selected ->
-                        ModelPaths.setGuidanceTier(ctx, selected)
-                        guidanceTier = selected
-                    },
-                    extraFiles = extraModelFiles,
-                    modelDirPath = modelDir(),
-                    device = device,
-                    onUploadSlot = { fileName ->
-                        pendingUploadSlotName = fileName
-                        uploadSingleLauncher.launch(arrayOf("*/*"))
-                    },
-                    onUploadBulk = {
-                        uploadBulkLauncher.launch(arrayOf("*/*"))
-                    },
-                    onDeleteModel = { row ->
-                        ModelDownload.deleteFiles(ctx, row.files)
-                        modelsVersion++
-                    },
-                    onDeleteExtraFile = { name ->
-                        ModelDownload.deleteFiles(ctx, listOf(name))
-                        modelsVersion++
-                    },
-                    onApiToggle = { on, lan ->
-                        if (on) ApiService.start(ctx, lan) else ApiService.stop(ctx)
-                    },
-                    onApiLan = { lan -> ApiService.setLan(ctx, lan) },
-                    onShareBugReport = { shareBugReport() },
-                    darkTheme = darkTheme,
-                    onSetTheme = onSetTheme,
-                    modifier = Modifier.padding(innerPadding),
-                )
+                Screen.Settings -> {
+                    var downloadSource by remember { mutableStateOf(ModelDownload.loadSource(ctx)) }
+                    SettingsScreen(
+                        sections = modelSections,
+                        guidanceTier = guidanceTier,
+                        onSelectGuidanceTier = { selected ->
+                            ModelPaths.setGuidanceTier(ctx, selected)
+                            guidanceTier = selected
+                        },
+                        downloadSource = downloadSource,
+                        onSelectDownloadSource = { selected ->
+                            ModelDownload.setSource(ctx, selected)
+                            downloadSource = selected
+                        },
+                        extraFiles = extraModelFiles,
+                        modelDirPath = modelDir(),
+                        device = device,
+                        onAcquireFiles = { requestedFiles ->
+                            val dir = ModelPaths.dir(ctx)
+                            val targets = requestedFiles.filter { name ->
+                                val f = File(dir, name)
+                                !f.canRead() || f.length() <= 0L
+                            }.ifEmpty { requestedFiles }
+                            scope.launch {
+                                val res = ModelDownload.acquireModelFiles(
+                                    context = ctx,
+                                    fileNames = targets,
+                                    tierHint = guidanceTier,
+                                )
+                                modelsVersion++
+                                if (res.imported.size == 1 && res.failed.isEmpty()) {
+                                    Toast.makeText(
+                                        ctx,
+                                        getString(R.string.toast_acquire_one_done, res.imported.first()),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                } else if (res.imported.isNotEmpty() && res.failed.isEmpty()) {
+                                    Toast.makeText(
+                                        ctx,
+                                        getString(R.string.toast_acquire_bulk_done, res.imported.size),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                } else if (res.failed.isNotEmpty()) {
+                                    Toast.makeText(
+                                        ctx,
+                                        getString(R.string.toast_download_failed, res.failed.first()),
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                        },
+                        onCancelAcquire = { ModelDownload.cancel() },
+                        onUploadSlot = { fileName ->
+                            pendingUploadSlotName = fileName
+                            uploadSingleLauncher.launch(arrayOf("*/*"))
+                        },
+                        onUploadBulk = {
+                            uploadBulkLauncher.launch(arrayOf("*/*"))
+                        },
+                        onDeleteModel = { row ->
+                            ModelDownload.deleteFiles(ctx, row.files)
+                            modelsVersion++
+                        },
+                        onDeleteExtraFile = { name ->
+                            ModelDownload.deleteFiles(ctx, listOf(name))
+                            modelsVersion++
+                        },
+                        onApiToggle = { on, lan ->
+                            if (on) ApiService.start(ctx, lan) else ApiService.stop(ctx)
+                        },
+                        onApiLan = { lan -> ApiService.setLan(ctx, lan) },
+                        onShareBugReport = { shareBugReport() },
+                        darkTheme = darkTheme,
+                        onSetTheme = onSetTheme,
+                        modifier = Modifier.padding(innerPadding),
+                    )
+                }
             }
         }
     }

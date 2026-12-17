@@ -4,27 +4,40 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
- * Local `.bin` / model upload helper and inventory guide.
+ * Local `.bin` / `.ncnn.*` upload & optional self-acquire download helper.
  *
- * Replaces remote checksum-enforced downloading:
  * - Zero SHA-256 hash checks and zero expected byte-size rejections.
- * - Users fetch whatever `.bin` (or `.ncnn.param`/`.ncnn.bin`) files they want themselves
- *   and upload them directly from device storage into [ModelPaths.dir].
+ * - Users can upload files from storage OR tap Download (per-model or all missing) to
+ *   self-acquire `.bin` / `.ncnn.*` files from Hugging Face / hf-mirror.com.
  * - Missing files never block using the app's swap, live camera, or API features.
  */
 object ModelDownload {
 
     const val SOURCE_HF = "hf"
     const val SOURCE_MIRROR = "mirror"
+    private const val BASE_HF = "https://huggingface.co/AbrahamPJ/facefusion-mobile-models/resolve/main/"
+    private const val BASE_MIRROR = "https://hf-mirror.com/AbrahamPJ/facefusion-mobile-models/resolve/main/"
     private const val PREFS = "model_download"
     private const val KEY_SOURCE = "source"
+    private val TIER_SUFFIX_REGEX = Regex("_(v\\d+[a-z0-9]*)\\.bin$", RegexOption.IGNORE_CASE)
 
     @Volatile private var source = SOURCE_HF
+    @Volatile private var cancelRequested = false
 
     data class ImportResult(
         val imported: List<String>,
@@ -33,6 +46,9 @@ object ModelDownload {
 
     var running by mutableStateOf(false); private set
     var currentName by mutableStateOf(""); private set
+    var progress by mutableFloatStateOf(-1f); private set
+    var downloadedBytes by mutableLongStateOf(0L); private set
+    var totalBytes by mutableLongStateOf(0L); private set
     var error by mutableStateOf<String?>(null); private set
 
     fun loadSource(context: Context): String {
@@ -45,6 +61,12 @@ object ModelDownload {
         source = if (value == SOURCE_MIRROR) SOURCE_MIRROR else SOURCE_HF
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_SOURCE, source).apply()
+    }
+
+    fun activeBaseUrl(): String = if (source == SOURCE_MIRROR) BASE_MIRROR else BASE_HF
+
+    fun cancel() {
+        cancelRequested = true
     }
 
     /**
@@ -80,6 +102,9 @@ object ModelDownload {
     ): Result<String> = runCatching {
         running = true
         error = null
+        progress = -1f
+        downloadedBytes = 0L
+        totalBytes = 0L
         val chosenName = sanitizeFileName(
             targetFileName?.takeIf { it.isNotBlank() }
                 ?: displayName(context, uri)
@@ -113,6 +138,9 @@ object ModelDownload {
         } finally {
             running = false
             currentName = ""
+            progress = -1f
+            downloadedBytes = 0L
+            totalBytes = 0L
         }
     }
 
@@ -130,6 +158,243 @@ object ModelDownload {
             else failed += "$label (${res.exceptionOrNull()?.message ?: "error"})"
         }
         return ImportResult(imported = imported, failed = failed)
+    }
+
+    /**
+     * Self-acquires one or more `.bin` / `.ncnn.*` model files from Hugging Face or hf-mirror.com
+     * into [ModelPaths.dir]. Performs zero SHA-256 hash or expected byte-size verification.
+     */
+    suspend fun acquireModelFiles(
+        context: Context,
+        fileNames: List<String>,
+        tierHint: String? = null,
+    ): ImportResult = withContext(Dispatchers.IO) {
+        val cleanNames = fileNames.map(::sanitizeFileName).distinct()
+        if (cleanNames.isEmpty()) return@withContext ImportResult(emptyList(), emptyList())
+
+        cancelRequested = false
+        running = true
+        error = null
+        progress = -1f
+        downloadedBytes = 0L
+        totalBytes = 0L
+
+        val imported = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        val destDir = ModelPaths.dir(context)
+        val baseUrl = activeBaseUrl()
+
+        try {
+            val manifestPaths = fetchManifestPathIndex(baseUrl)
+
+            for (name in cleanNames) {
+                if (cancelRequested) {
+                    failed += "$name (cancelled)"
+                    break
+                }
+                currentName = name
+                progress = -1f
+                downloadedBytes = 0L
+                totalBytes = 0L
+
+                val candidates = candidateRelativePaths(name, tierHint, manifestPaths)
+                val res = downloadFirstAvailable(baseUrl, destDir, name, candidates)
+                if (res.isSuccess) {
+                    imported += name
+                } else {
+                    val msg = res.exceptionOrNull()?.message ?: "download failed"
+                    failed += "$name ($msg)"
+                    error = msg
+                    if (cancelRequested) break
+                }
+            }
+        } finally {
+            running = false
+            currentName = ""
+            progress = -1f
+            downloadedBytes = 0L
+            totalBytes = 0L
+            cancelRequested = false
+        }
+
+        ImportResult(imported = imported, failed = failed)
+    }
+
+    private fun candidateRelativePaths(
+        fileName: String,
+        tierHint: String?,
+        manifestPaths: Map<String, String>,
+    ): List<String> {
+        val out = LinkedHashSet<String>()
+        manifestPaths[fileName]?.let { out += it.trimStart('/') }
+        if (fileName.endsWith(".ncnn.param", ignoreCase = true) ||
+            fileName.endsWith(".ncnn.bin", ignoreCase = true)
+        ) {
+            out += "ncnn/$fileName"
+            out += fileName
+        } else {
+            val suffixTier = TIER_SUFFIX_REGEX.find(fileName)?.groupValues?.getOrNull(1)
+            val tier = suffixTier ?: tierHint?.takeIf { it.isNotBlank() && it != ModelPaths.NCNN_TIER }
+            if (!tier.isNullOrBlank()) {
+                out += "$tier/$fileName"
+            }
+            out += fileName
+        }
+        return out.toList()
+    }
+
+    private fun fetchManifestPathIndex(baseUrl: String): Map<String, String> {
+        val map = HashMap<String, String>()
+        runCatching {
+            val conn = openRedirectedConnection("${baseUrl}manifest.json", connectMs = 10_000, readMs = 15_000)
+            try {
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val parsed = JSONTokener(body).nextValue()
+                    collectManifestPaths(parsed, map)
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return map
+    }
+
+    private fun collectManifestPaths(node: Any?, out: MutableMap<String, String>) {
+        when (node) {
+            is JSONObject -> {
+                val explicitPath = node.optString("path").takeIf { it.isNotBlank() }
+                    ?: node.optString("relpath").takeIf { it.isNotBlank() }
+                    ?: node.optString("url").takeIf { it.isNotBlank() }
+                    ?: node.optString("file").takeIf { it.isNotBlank() }
+                if (explicitPath != null && (explicitPath.endsWith(".bin") || explicitPath.endsWith(".ncnn.param"))) {
+                    val cleaned = explicitPath.substringAfter("resolve/main/").trimStart('/')
+                    val base = cleaned.substringAfterLast('/')
+                    if (base.isNotBlank()) out.putIfAbsent(base, cleaned)
+                }
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = node.opt(k)
+                    if (k.endsWith(".bin") || k.endsWith(".ncnn.param")) {
+                        val base = k.substringAfterLast('/')
+                        if (base.isNotBlank()) out.putIfAbsent(base, k.trimStart('/'))
+                    }
+                    collectManifestPaths(v, out)
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    collectManifestPaths(node.opt(i), out)
+                }
+            }
+            is String -> {
+                if (node.endsWith(".bin") || node.endsWith(".ncnn.param")) {
+                    val cleaned = node.substringAfter("resolve/main/").trimStart('/')
+                    val base = cleaned.substringAfterLast('/')
+                    if (base.isNotBlank()) out.putIfAbsent(base, cleaned)
+                }
+            }
+        }
+    }
+
+    private fun downloadFirstAvailable(
+        baseUrl: String,
+        destDir: File,
+        fileName: String,
+        candidates: List<String>,
+    ): Result<Unit> {
+        var lastErr: Throwable = IOException("File not found")
+        for (rel in candidates) {
+            if (cancelRequested) {
+                return Result.failure(IOException("cancelled"))
+            }
+            val url = baseUrl + rel.trimStart('/')
+            val tmp = File(destDir, "$fileName.downloading")
+            val dest = File(destDir, fileName)
+            var conn: HttpURLConnection? = null
+            try {
+                conn = openRedirectedConnection(url, connectMs = 20_000, readMs = 60_000)
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    lastErr = IOException("HTTP $code for $rel")
+                    continue
+                }
+                val contentLen = conn.contentLengthLong
+                totalBytes = if (contentLen > 0L) contentLen else 0L
+                downloadedBytes = 0L
+                progress = if (contentLen > 0L) 0f else -1f
+
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        var copied = 0L
+                        while (true) {
+                            if (cancelRequested) throw IOException("cancelled")
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            output.write(buf, 0, n)
+                            copied += n
+                            downloadedBytes = copied
+                            if (contentLen > 0L) {
+                                progress = (copied.toFloat() / contentLen.toFloat()).coerceIn(0f, 1f)
+                            }
+                        }
+                    }
+                }
+                if (tmp.length() <= 0L) {
+                    throw IOException("Downloaded file is empty")
+                }
+                if (dest.exists()) dest.delete()
+                if (!tmp.renameTo(dest)) {
+                    tmp.copyTo(dest, overwrite = true)
+                    tmp.delete()
+                }
+                return Result.success(Unit)
+            } catch (t: Throwable) {
+                runCatching { tmp.delete() }
+                lastErr = t
+                if (cancelRequested) break
+            } finally {
+                runCatching { conn?.disconnect() }
+            }
+        }
+        return Result.failure(lastErr)
+    }
+
+    private fun openRedirectedConnection(
+        initialUrl: String,
+        connectMs: Int,
+        readMs: Int,
+    ): HttpURLConnection {
+        var current = initialUrl
+        repeat(8) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = connectMs
+                readTimeout = readMs
+                setRequestProperty("User-Agent", "FaceCraft-Android/1.0")
+            }
+            val code = conn.responseCode
+            if (code in listOf(
+                    HttpURLConnection.HTTP_MOVED_PERM,
+                    HttpURLConnection.HTTP_MOVED_TEMP,
+                    HttpURLConnection.HTTP_SEE_OTHER,
+                    307,
+                    308,
+                )
+            ) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) {
+                    throw IOException("Empty redirect from $current")
+                }
+                current = URL(URL(current), loc).toString()
+            } else {
+                return conn
+            }
+        }
+        throw IOException("Too many redirects for $initialUrl")
     }
 
     fun deleteFiles(context: Context, fileNames: List<String>) {

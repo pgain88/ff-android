@@ -70,9 +70,13 @@ fun SettingsScreen(
     sections: List<ModelSection>,
     guidanceTier: String,
     onSelectGuidanceTier: (String) -> Unit,
+    downloadSource: String,
+    onSelectDownloadSource: (String) -> Unit,
     extraFiles: List<File>,
     modelDirPath: String,
     device: DeviceUi,
+    onAcquireFiles: (List<String>) -> Unit,
+    onCancelAcquire: () -> Unit,
     onUploadSlot: (String) -> Unit,
     onUploadBulk: () -> Unit,
     onDeleteModel: (ModelRow) -> Unit,
@@ -127,7 +131,9 @@ fun SettingsScreen(
         ) {
             if (tab == 0) {
                 val activeRows = sections.firstOrNull { it.active }?.rows.orEmpty()
-                val missingCount = activeRows.count { !it.present }
+                val missingRows = activeRows.filter { !it.present }
+                val missingCount = missingRows.size
+                val missingFiles = missingRows.flatMap { it.files }
 
                 Caption(stringResource(R.string.set_models_guide_title))
                 Card(Modifier.fillMaxWidth()) {
@@ -157,13 +163,59 @@ fun SettingsScreen(
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (ModelDownload.running && ModelDownload.currentName.isNotEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Text(
-                                ModelDownload.currentName,
+                                stringResource(R.string.set_models_source),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FilterChip(
+                                selected = downloadSource == ModelDownload.SOURCE_HF,
+                                onClick = { onSelectDownloadSource(ModelDownload.SOURCE_HF) },
+                                enabled = !ModelDownload.running,
+                                label = { Text(stringResource(R.string.set_source_hf)) },
+                                modifier = Modifier.testTag("source_chip_hf"),
+                            )
+                            FilterChip(
+                                selected = downloadSource == ModelDownload.SOURCE_MIRROR,
+                                onClick = { onSelectDownloadSource(ModelDownload.SOURCE_MIRROR) },
+                                enabled = !ModelDownload.running,
+                                label = { Text(stringResource(R.string.set_source_mirror)) },
+                                modifier = Modifier.testTag("source_chip_mirror"),
+                            )
+                        }
+                        if (downloadSource == ModelDownload.SOURCE_MIRROR) {
+                            Text(
+                                stringResource(R.string.set_models_source_clean),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (ModelDownload.running && ModelDownload.currentName.isNotEmpty()) {
+                            val bytesLabel = if (ModelDownload.totalBytes > 0L) {
+                                "${ModelDownload.currentName}  (${mb(ModelDownload.downloadedBytes)} / ${mb(ModelDownload.totalBytes)})"
+                            } else if (ModelDownload.downloadedBytes > 0L) {
+                                "${ModelDownload.currentName}  (${mb(ModelDownload.downloadedBytes)})"
+                            } else {
+                                ModelDownload.currentName
+                            }
+                            Text(
+                                bytesLabel,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace,
                             )
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if (ModelDownload.progress >= 0f) {
+                                LinearProgressIndicator(
+                                    progress = { ModelDownload.progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            }
                         }
                         ModelDownload.error?.let { err ->
                             Text(
@@ -172,16 +224,41 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
-                        Button(
-                            onClick = onUploadBulk,
-                            enabled = !ModelDownload.running,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("upload_bin_bulk_button"),
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.set_upload_bulk))
+                            if (ModelDownload.running) {
+                                OutlinedButton(
+                                    onClick = onCancelAcquire,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("cancel_acquire_button"),
+                                ) {
+                                    Text(stringResource(R.string.set_cancel))
+                                }
+                            } else {
+                                Button(
+                                    onClick = { onAcquireFiles(missingFiles) },
+                                    enabled = missingFiles.isNotEmpty(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("acquire_missing_button"),
+                                ) {
+                                    Text(stringResource(R.string.set_download_missing))
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onUploadBulk,
+                                enabled = !ModelDownload.running,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("upload_bin_bulk_button"),
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.set_upload_bulk))
+                            }
                         }
                     }
                 }
@@ -222,37 +299,47 @@ fun SettingsScreen(
                                 if (i > 0) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 }
-                                Row(
+                                Column(
                                     Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                        .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
                                 ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(m.label, style = MaterialTheme.typography.bodyMedium)
-                                        val expectedList =
-                                            if (m.files.size > 1) m.files.joinToString(", ")
-                                            else m.fileName
-                                        Text(
-                                            if (m.present) {
-                                                "$expectedList   ${mb(m.bytes)}   ${stringResource(R.string.set_models_ready_status)}"
-                                            } else {
-                                                stringResource(
-                                                    R.string.set_models_expected_files,
-                                                    expectedList,
-                                                ) + " — " + stringResource(R.string.set_models_missing_status)
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 10.sp,
-                                            color = if (m.present) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        )
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(m.label, style = MaterialTheme.typography.bodyMedium)
+                                    val expectedList =
+                                        if (m.files.size > 1) m.files.joinToString(", ")
+                                        else m.fileName
+                                    Text(
+                                        if (m.present) {
+                                            "$expectedList   ${mb(m.bytes)}   ${stringResource(R.string.set_models_ready_status)}"
+                                        } else {
+                                            stringResource(
+                                                R.string.set_models_expected_files,
+                                                expectedList,
+                                            ) + " — " + stringResource(R.string.set_models_missing_status)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        color = if (m.present) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (!m.present) {
+                                            TextButton(
+                                                onClick = { onAcquireFiles(m.files) },
+                                                enabled = !ModelDownload.running,
+                                                modifier = Modifier.testTag("download_model_${m.fileName}"),
+                                            ) {
+                                                Text(stringResource(R.string.set_download))
+                                            }
+                                        }
                                         if (allowUpload) {
                                             TextButton(
                                                 onClick = {
