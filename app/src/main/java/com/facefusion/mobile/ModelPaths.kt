@@ -40,9 +40,11 @@ object ModelPaths {
         "hyperswap" to "hyperswap_1a_256.onnx",
         "hyperswap_1b" to "hyperswap_1b_256.onnx",
         "hyperswap_1c" to "hyperswap_1c_256.onnx",
+        "inswapper" to "inswapper_128.onnx",
+        "codeformer" to "codeformer.onnx",
+        "gfpgan" to "gfpgan_1.4.onnx",
         "gpen" to "gpen_bfr_256.onnx",
         "face_parser" to "bisenet_resnet_34.onnx",
-        "inswapper" to "inswapper_128.onnx",
     )
 
     private val NCNN_STEMS = mapOf(
@@ -62,6 +64,8 @@ object ModelPaths {
         "hyperswap",
         "hyperswap_1b",
         "hyperswap_1c",
+        "codeformer",
+        "gfpgan",
         "gpen",
         "face_parser",
         "edtalk",
@@ -73,7 +77,8 @@ object ModelPaths {
     private val BUILTIN_MODELS = setOf(
         "yoloface", "fan2d", "arcface",
         "hyperswap", "hyperswap_1b", "hyperswap_1c",
-        "gpen", "face_parser", "edtalk", LIVEPORTRAIT,
+        "codeformer", "gfpgan", "gpen",
+        "face_parser", "edtalk", LIVEPORTRAIT,
         "fan685",
     )
 

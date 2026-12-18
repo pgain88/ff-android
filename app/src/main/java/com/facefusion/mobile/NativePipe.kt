@@ -227,14 +227,17 @@ object NativePipe {
         if (OnnxVisionEngine.hasAnyNeuralModel()) "onnx" else "mlkit"
     fun probeTierChain(libDir: String, qnnDir: String): String = probeTier(libDir, qnnDir)
     fun probeFp16(libDir: String, qnnDir: String, canaryDir: String): String = "yes"
+    fun invalidateModelCache() {
+        synchronized(lock) {
+            sourceFaces.forEach { it.arcFaceEmb = null }
+        }
+        OnnxVisionEngine.release()
+    }
+
     fun setForcedBackend(backend: String) {}
     fun setNcnnGpu(unit: String) {}
     fun setNcnnLowMemory(low: String) {}
-    fun runtimeNote(): String = if (OnnxVisionEngine.hasAnyNeuralModel()) {
-        "ONNX Neural Runtime + 468pt 3D Face Mesh + Laplacian Pyramid"
-    } else {
-        "Offline 468pt 3D Face Mesh + Neural Selfie Segmentation + Laplacian Pyramid"
-    }
+    fun runtimeNote(): String = OnnxVisionEngine.statusSummary(synchronized(lock) { currentOpts.swapper })
 
     fun probeDeviceInfo(libDir: String, qnnDir: String): String {
         val socModel = Build.SOC_MODEL.takeIf { it.isNotBlank() && it != "unknown" } ?: Build.HARDWARE
@@ -1476,8 +1479,10 @@ object NativePipe {
                 )
                 if (swappedPair != null) {
                     var neuralCrop = swappedPair.first
+                    val cropW = neuralCrop.width.toFloat().coerceAtLeast(1f)
+                    val cropH = neuralCrop.height.toFloat().coerceAtLeast(1f)
                     if (opts.faceEnhance && OnnxVisionEngine.hasEnhancerReady()) {
-                        OnnxVisionEngine.enhanceWithGpen(neuralCrop)?.let {
+                        OnnxVisionEngine.enhanceFace(neuralCrop, opts.enhanceBlend)?.let {
                             neuralCrop = it
                             neuralEnhanced = true
                         }
@@ -1488,6 +1493,7 @@ object NativePipe {
                         val c = Canvas(outBmp)
                         c.drawBitmap(tgtLocalBmp, 0f, 0f, null)
                         val mapM = Matrix(invM).apply {
+                            preScale(cropW / neuralCrop.width.coerceAtLeast(1), cropH / neuralCrop.height.coerceAtLeast(1))
                             postTranslate(-bx0.toFloat(), -by0.toFloat())
                             postScale(sx, sy)
                         }
@@ -1598,9 +1604,9 @@ object NativePipe {
 
         var finalWarpedBmp: Bitmap = warpedSrcBmp ?: tgtLocalBmp
 
-        // Optional GPEN enhancement on 3D-warped result if not already enhanced
+        // Optional neural face restoration (CodeFormer / GFPGAN / GPEN) if not already enhanced
         if (!neuralEnhanced && opts.faceEnhance && OnnxVisionEngine.hasEnhancerReady()) {
-            OnnxVisionEngine.enhanceWithGpen(finalWarpedBmp)?.let { enhanced ->
+            OnnxVisionEngine.enhanceFace(finalWarpedBmp, opts.enhanceBlend)?.let { enhanced ->
                 finalWarpedBmp = Bitmap.createScaledBitmap(enhanced, pw, ph, true)
                 neuralEnhanced = true
             }
@@ -1646,7 +1652,16 @@ object NativePipe {
         maskBmp.getPixels(maskPx, 0, pw, 0, 0, pw, ph)
 
         val parsedFaceMask = if (OnnxVisionEngine.hasFaceParserReady()) {
-            OnnxVisionEngine.parseFaceMask(tgtLocalBmp, pw, ph)
+            OnnxVisionEngine.parseFaceMaskForRegion(
+                targetBmp = targetBmp,
+                faceBox = targetFace.box,
+                bx0 = bx0,
+                by0 = by0,
+                bx1 = bx1,
+                by1 = by1,
+                outW = pw,
+                outH = ph,
+            )
         } else null
 
         var sumSY = 0.0; var sumSY2 = 0.0; var sumSCb = 0.0; var sumSCr = 0.0
@@ -1731,7 +1746,7 @@ object NativePipe {
         val meanTCr = (sumTCr * invN).toFloat()
         val dCb = meanTCb - (sumSCb * invN).toFloat()
         val dCr = meanTCr - (sumSCr * invN).toFloat()
-        val chromaTransfer = if (neuralSwapped) 0.55f else 0.88f
+        val chromaTransfer = if (neuralSwapped) 0.32f else 0.88f
         val variantCrShift = when (opts.swapper) {
             "hyperswap_1b" -> 2.0f
             "hyperswap_1c" -> -1.5f
@@ -1754,8 +1769,8 @@ object NativePipe {
         }
 
         val normG = (gradTW * 0.5).coerceAtLeast(1.0)
-        val lightSlopeX = (((gradTX - gradSX) / normG) * (if (neuralSwapped) 0.35 else 0.65)).toFloat().coerceIn(-36f, 36f)
-        val lightSlopeY = (((gradTY - gradSY) / normG) * (if (neuralSwapped) 0.30 else 0.55)).toFloat().coerceIn(-28f, 28f)
+        val lightSlopeX = (((gradTX - gradSX) / normG) * (if (neuralSwapped) 0.25 else 0.65)).toFloat().coerceIn(-36f, 36f)
+        val lightSlopeY = (((gradTY - gradSY) / normG) * (if (neuralSwapped) 0.22 else 0.55)).toFloat().coerceIn(-28f, 28f)
 
         // Subtle 3D yaw illumination compensation from 468-pt target head angle
         val yawShade = (targetFace.yawDeg / 45f).coerceIn(-1f, 1f) * 14f
@@ -1773,7 +1788,7 @@ object NativePipe {
                 if (a <= 0.005f) continue
                 val nx = (x - halfW) / halfW
                 var yVal = if (neuralSwapped) {
-                    srcY[i] + (meanTY - meanSY) * 0.45f + nx * lightSlopeX + ny * lightSlopeY
+                    srcY[i] + (meanTY - meanSY) * 0.28f + nx * lightSlopeX + ny * lightSlopeY
                 } else {
                     meanTY + (srcY[i] - meanSY) * yGain + nx * (lightSlopeX - yawShade * 0.3f) + ny * lightSlopeY
                 }
@@ -1793,7 +1808,7 @@ object NativePipe {
             }
         }
 
-        // Unsharp-mask detail enhancement when Face Enhancer is enabled and GPEN wasn't run
+        // Unsharp-mask detail enhancement when Face Enhancer is enabled and neural restorer wasn't run
         if (!neuralEnhanced && opts.faceEnhance && opts.enhanceBlend > 0.01f && pw >= 3 && ph >= 3) {
             val sharpStrength = opts.enhanceBlend.coerceIn(0f, 1f) * 0.85f
             val baseY = adjY.copyOf()
@@ -1813,8 +1828,20 @@ object NativePipe {
             }
         }
 
+        // Extra photorealistic layer: inject subtle target skin-pore micro-texture and camera grain
+        if (useLaplacian) {
+            OfflineVisionEngine.injectHighFreqSkinDetail(
+                adjY = adjY,
+                tgtY = tgtY,
+                alphaMask = alphaMask,
+                pw = pw,
+                ph = ph,
+                strength = if (neuralSwapped) 0.22f else 0.16f,
+            )
+        }
+
         val blendWeight = if (neuralSwapped) {
-            (0.45f + opts.weight.coerceIn(0f, 1f) * 0.55f).coerceIn(0.2f, 1f)
+            (0.55f + opts.weight.coerceIn(0f, 1f) * 0.45f).coerceIn(0.25f, 1f)
         } else {
             (0.40f + opts.weight.coerceIn(0f, 1f) * 0.60f).coerceIn(0.2f, 1f)
         }

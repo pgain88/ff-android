@@ -102,6 +102,7 @@ fun swapperDisplay(name: String): String = when (name) {
     "hyperswap" -> "hyperswap 1a"
     "hyperswap_1b" -> "hyperswap 1b"
     "hyperswap_1c" -> "hyperswap 1c"
+    "inswapper" -> "inswapper 128"
     else -> name
 }
 
@@ -109,16 +110,19 @@ fun swapperShort(name: String): String = when (name) {
     "hyperswap" -> "1a"
     "hyperswap_1b" -> "1b"
     "hyperswap_1c" -> "1c"
+    "inswapper" -> "in128"
     else -> name
 }
 
 fun swapperOptions(
     hyperswap1bAvailable: Boolean,
     hyperswap1cAvailable: Boolean,
+    inswapperAvailable: Boolean = false,
 ): List<Pair<String, String>> = buildList {
     add("hyperswap" to swapperShort("hyperswap"))
     if (hyperswap1bAvailable) add("hyperswap_1b" to swapperShort("hyperswap_1b"))
     if (hyperswap1cAvailable) add("hyperswap_1c" to swapperShort("hyperswap_1c"))
+    if (inswapperAvailable) add("inswapper" to swapperShort("inswapper"))
 }
 
 @Composable
@@ -126,10 +130,11 @@ fun SwapperSegments(
     swapper: String,
     hyperswap1bAvailable: Boolean,
     hyperswap1cAvailable: Boolean,
+    inswapperAvailable: Boolean = false,
     onChange: (String) -> Unit,
     enabled: Boolean = true,
 ) {
-    val models = swapperOptions(hyperswap1bAvailable, hyperswap1cAvailable)
+    val models = swapperOptions(hyperswap1bAvailable, hyperswap1cAvailable, inswapperAvailable)
     if (models.size > 1) {
         OptionSegments(
             stringResource(R.string.opt_swapper),
@@ -247,6 +252,7 @@ fun FaceSwapperCard(
     onToggle: () -> Unit,
     hyperswap1bAvailable: Boolean = false,
     hyperswap1cAvailable: Boolean = false,
+    inswapperAvailable: Boolean = false,
 ) {
     val summary = stringResource(
         R.string.opt_swapper_summary,
@@ -280,6 +286,7 @@ fun FaceSwapperCard(
             opts.swapper,
             hyperswap1bAvailable,
             hyperswap1cAvailable,
+            inswapperAvailable,
             { onChange(opts.copy(swapper = it)) },
         )
         Row(verticalAlignment = Alignment.CenterVertically) {

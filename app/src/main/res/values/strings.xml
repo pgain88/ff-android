@@ -646,8 +646,10 @@ Turning it off runs your own Swap settings instead. This is experimental: the en
     <string name="toast_upload_bulk_done">Uploaded %1$d file(s)</string>
     <string name="toast_upload_failed">Upload failed: %1$s</string>
     <string name="model_face_parser">Face parser (occlusion &amp; hair)</string>
+    <string name="model_enhancer_codeformer">Face restorer (CodeFormer)</string>
+    <string name="model_enhancer_gfpgan">Face restorer (GFPGAN 1.4)</string>
     <string name="set_models_onnx">ONNX Neural models (on-device)</string>
     <string name="set_runtime_onnx">ONNX Neural + 3D Mesh + Laplacian</string>
     <string name="set_runtime_mlkit">Offline 468pt 3D Mesh + SelfieSeg + Laplacian</string>
-    <string name="set_mlkit_note">Runs 100% offline using bundled 468-point 3D Face Mesh, Neural Selfie Segmentation, and 4-level Laplacian Pyramid blending, and automatically upgrades to ONNX neural inference (HyperSwap/InSwapper, GPEN, BiSeNet) when .onnx models are on disk.</string>
+    <string name="set_mlkit_note">Runs 100% offline using bundled 468-point 3D Face Mesh, Neural Selfie Segmentation, skin micro-texture relighting, and 4-level Laplacian Pyramid blending, and automatically upgrades to ONNX neural inference (HyperSwap/InSwapper, CodeFormer/GFPGAN/GPEN, BiSeNet) when .onnx models are on disk.</string>
 </resources>

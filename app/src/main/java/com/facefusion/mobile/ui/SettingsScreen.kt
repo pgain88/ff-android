@@ -157,6 +157,13 @@ fun SettingsScreen(
                             fontWeight = FontWeight.Medium,
                         )
                         Text(
+                            com.facefusion.mobile.NativePipe.runtimeNote(),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
                             stringResource(R.string.set_models_dir_label) + ": " + modelDirPath,
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = FontFamily.Monospace,
@@ -506,6 +513,12 @@ fun SettingsScreen(
                                 if (device.backend.startsWith("onnx")) R.string.set_runtime_onnx
                                 else R.string.set_runtime_mlkit
                             ),
+                        )
+                        Text(
+                            com.facefusion.mobile.NativePipe.runtimeNote(),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
                             stringResource(R.string.set_mlkit_note),

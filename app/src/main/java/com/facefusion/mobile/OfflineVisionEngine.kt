@@ -17,6 +17,7 @@ import com.google.mlkit.vision.facemesh.FaceMeshDetectorOptions
 import com.google.mlkit.vision.segmentation.Segmentation
 import com.google.mlkit.vision.segmentation.Segmenter
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -213,7 +214,7 @@ object OfflineVisionEngine {
         val w = mask.width
         val h = mask.height
         if (w <= 0 || h <= 0) return null
-        val buf = mask.buffer.duplicate()
+        val buf = mask.buffer.duplicate().order(ByteOrder.nativeOrder())
         buf.rewind()
         val total = w * h
         val arr = FloatArray(total)
@@ -314,6 +315,46 @@ object OfflineVisionEngine {
                 }
             }
         }
+    }
+
+    /**
+     * Extra photorealistic refinement layer: transfers subtle target skin-pore micro-texture and
+     * specular highlight sheen from [tgtY] into [adjY] across cheek/forehead/chin regions while
+     * suppressing ghosting over swapped eyes and mouth so skin matches native camera grain.
+     */
+    fun injectHighFreqSkinDetail(
+        adjY: FloatArray,
+        tgtY: FloatArray,
+        alphaMask: FloatArray,
+        pw: Int,
+        ph: Int,
+        strength: Float,
+    ) {
+        if (pw < 5 || ph < 5 || strength <= 0.01f) return
+        val out = adjY.copyOf()
+        for (y in 1 until ph - 1) {
+            val ny = y.toFloat() / ph
+            // Protect swapped eyes/brows (0.27..0.46) and mouth (0.66..0.82) from target crease ghosting
+            val eyeProtect = if (ny in 0.27f..0.46f) 0.25f else 1f
+            val mouthProtect = if (ny in 0.66f..0.82f) 0.25f else 1f
+            val featureWeight = min(eyeProtect, mouthProtect)
+            val r0 = (y - 1) * pw
+            val r1 = y * pw
+            val r2 = (y + 1) * pw
+            for (x in 1 until pw - 1) {
+                val i = r1 + x
+                val a = alphaMask[i]
+                if (a <= 0.15f) continue
+                val localMeanT = (
+                    tgtY[r0 + x - 1] + tgtY[r0 + x] + tgtY[r0 + x + 1] +
+                    tgtY[r1 + x - 1] + tgtY[i] + tgtY[r1 + x + 1] +
+                    tgtY[r2 + x - 1] + tgtY[r2 + x] + tgtY[r2 + x + 1]
+                ) / 9f
+                val highFreq = (tgtY[i] - localMeanT).coerceIn(-16f, 16f)
+                out[i] = (adjY[i] + highFreq * strength * featureWeight * a).coerceIn(0f, 255f)
+            }
+        }
+        out.copyInto(adjY)
     }
 
     /**

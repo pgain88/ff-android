@@ -171,9 +171,10 @@ object ModelDownload {
                 "${host}facefusion/models-3.0.0/resolve/main/$fileName",
             )
             fileName.equals("inswapper_128.onnx", ignoreCase = true) -> listOf(
+                "${host}facefusion/models-3.0.0/resolve/main/inswapper_128.onnx",
+                "${host}ezioruan/inswapper_128.onnx/resolve/main/inswapper_128.onnx",
                 "${host}ModelsLab/inswapper/resolve/main/inswapper_128.onnx",
                 "${host}mikestealth/inswapper/resolve/main/inswapper_128.onnx",
-                "${host}facefusion/models-3.0.0/resolve/main/inswapper_128.onnx",
             )
             else -> listOf(
                 "${host}facefusion/models-3.0.0/resolve/main/$fileName",
@@ -367,8 +368,21 @@ object ModelDownload {
                         }
                     }
                 }
-                if (tmp.length() <= 0L) {
-                    throw IOException("Downloaded file is empty")
+                if (tmp.length() <= 1024L) {
+                    val head = runCatching {
+                        tmp.inputStream().use { s ->
+                            val b = ByteArray(minOf(256, tmp.length().toInt()))
+                            val r = s.read(b)
+                            if (r > 0) String(b, 0, r) else ""
+                        }
+                    }.getOrDefault("")
+                    if (tmp.length() <= 0L ||
+                        head.contains("<html", ignoreCase = true) ||
+                        head.contains("<!doctype", ignoreCase = true) ||
+                        head.startsWith("version https://git-lfs")
+                    ) {
+                        throw IOException("Invalid response for $fileName (not a model binary)")
+                    }
                 }
                 if (dest.exists()) dest.delete()
                 if (!tmp.renameTo(dest)) {

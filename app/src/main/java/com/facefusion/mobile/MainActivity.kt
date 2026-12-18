@@ -149,6 +149,8 @@ class MainActivity : ComponentActivity() {
             Triple("hyperswap", getString(R.string.model_swapper), true),
             Triple("hyperswap_1b", "${getString(R.string.model_swapper)} (1b)", false),
             Triple("hyperswap_1c", "${getString(R.string.model_swapper)} (1c)", false),
+            Triple("codeformer", getString(R.string.model_enhancer_codeformer), false),
+            Triple("gfpgan", getString(R.string.model_enhancer_gfpgan), false),
             Triple("gpen", getString(R.string.model_enhancer), false),
             Triple("face_parser", getString(R.string.model_face_parser), false),
             Triple("edtalk", getString(R.string.model_lip_syncer_256), false),
@@ -870,6 +872,8 @@ class MainActivity : ComponentActivity() {
                         ModelDownload.importModelFile(ctx, uri, slotName)
                     }
                     modelsVersion++
+                    NativePipe.invalidateModelCache()
+                    preview.invalidate()
                     res.onSuccess { savedName ->
                         Toast.makeText(
                             ctx,
@@ -896,6 +900,8 @@ class MainActivity : ComponentActivity() {
                         ModelDownload.importModelFiles(ctx, uris)
                     }
                     modelsVersion++
+                    NativePipe.invalidateModelCache()
+                    preview.invalidate()
                     if (res.imported.isNotEmpty()) {
                         Toast.makeText(
                             ctx,
@@ -1531,6 +1537,7 @@ class MainActivity : ComponentActivity() {
                     },
                     hasHyperswap1b = true,
                     hasHyperswap1c = true,
+                    hasInswapper = remember(modelsVersion) { OnnxVisionEngine.hasInswapperOnDisk() },
                     hasDriver = driverFile != null,
                     driverName = driverName,
                     onPickDriver = {
@@ -2009,6 +2016,8 @@ class MainActivity : ComponentActivity() {
                                     tierHint = guidanceTier,
                                 )
                                 modelsVersion++
+                                NativePipe.invalidateModelCache()
+                                preview.invalidate()
                                 if (res.imported.size == 1 && res.failed.isEmpty()) {
                                     Toast.makeText(
                                         ctx,
@@ -2041,10 +2050,14 @@ class MainActivity : ComponentActivity() {
                         onDeleteModel = { row ->
                             ModelDownload.deleteFiles(ctx, row.files)
                             modelsVersion++
+                            NativePipe.invalidateModelCache()
+                            preview.invalidate()
                         },
                         onDeleteExtraFile = { name ->
                             ModelDownload.deleteFiles(ctx, listOf(name))
                             modelsVersion++
+                            NativePipe.invalidateModelCache()
+                            preview.invalidate()
                         },
                         onApiToggle = { on, lan ->
                             if (on) ApiService.start(ctx, lan) else ApiService.stop(ctx)

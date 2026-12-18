@@ -114,6 +114,7 @@ fun SwapScreen(
     onOptsChange: (SwapOptions) -> Unit,
     hasHyperswap1b: Boolean = true,
     hasHyperswap1c: Boolean = true,
+    hasInswapper: Boolean = false,
     hasDriver: Boolean = false,
     driverName: String? = null,
     onPickDriver: () -> Unit = {},
@@ -1396,6 +1397,7 @@ fun SwapScreen(
                                 { onToggleCard("swapper") },
                                 hyperswap1bAvailable = hasHyperswap1b,
                                 hyperswap1cAvailable = hasHyperswap1c,
+                                inswapperAvailable = hasInswapper,
                             )
                             FaceMaskerCard(
                                 opts,
