@@ -502,7 +502,10 @@ fun SettingsScreen(
                     ) {
                         InfoRow(
                             stringResource(R.string.set_runtime),
-                            stringResource(R.string.set_runtime_mlkit),
+                            stringResource(
+                                if (device.backend.startsWith("onnx")) R.string.set_runtime_onnx
+                                else R.string.set_runtime_mlkit
+                            ),
                         )
                         Text(
                             stringResource(R.string.set_mlkit_note),

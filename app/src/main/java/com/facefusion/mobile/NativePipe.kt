@@ -75,6 +75,8 @@ object NativePipe {
         val chin: PointF,
         val forehead: PointF,
         val embedding: FloatArray,
+        val mesh: OfflineVisionEngine.MeshData? = null,
+        @Volatile var arcFaceEmb: FloatArray? = null,
     )
 
     private data class FaceAssignment(
@@ -109,6 +111,8 @@ object NativePipe {
     private var trackPeriod = 0
     private var liveFrameCounter = 0
     private var cachedLiveFaces: List<DetectedFace> = emptyList()
+    private var cachedLiveMeshes: List<OfflineVisionEngine.MeshData> = emptyList()
+    private var cachedLiveSeg: OfflineVisionEngine.SegMask? = null
 
     private var pendingAssign: PendingAssign? = null
     private var lastAssignResult = FloatArray(0)
@@ -140,17 +144,26 @@ object NativePipe {
 
     fun ensureLoaded() {
         getDetector()
+        OfflineVisionEngine.warmUp()
     }
 
     fun init(nativeLibDir: String, qnnDir: String, modelDir: String, opts: SwapOptions): Boolean =
         synchronized(lock) {
             getDetector()
+            OfflineVisionEngine.warmUp()
+            if (modelDir.isNotBlank()) {
+                OnnxVisionEngine.setModelDir(java.io.File(modelDir))
+            } else if (qnnDir.isNotBlank()) {
+                OnnxVisionEngine.setModelDir(java.io.File(qnnDir))
+            }
             currentOpts = opts
             swapEnabled = opts.swapsFace
             swapLargestOnly = opts.largestOnly
             trackPeriod = opts.trackPeriod
             liveFrameCounter = 0
             cachedLiveFaces = emptyList()
+            cachedLiveMeshes = emptyList()
+            cachedLiveSeg = null
             initialized = true
             errorMsg = ""
             true
@@ -167,6 +180,8 @@ object NativePipe {
             referenceEmbedding = null
             lipReferenceEmbeddings.clear()
             cachedLiveFaces = emptyList()
+            cachedLiveMeshes = emptyList()
+            cachedLiveSeg = null
             pendingAssign = null
             lastAssignResult = FloatArray(0)
             selectedEmbedding = null
@@ -176,6 +191,7 @@ object NativePipe {
             audioFrameEnergy = FloatArray(0)
             audioTotalFrames = 0
             liveFrameCounter = 0
+            OnnxVisionEngine.release()
         }
     }
 
@@ -205,18 +221,25 @@ object NativePipe {
     fun faceEditorError(): String = ""
     fun hasNcnnBackend(): Boolean = false
 
-    fun probeBackend(libDir: String, qnnDir: String): String = "mlkit"
-    fun probeTier(libDir: String, qnnDir: String): String = "mlkit"
-    fun probeTierChain(libDir: String, qnnDir: String): String = "mlkit"
+    fun probeBackend(libDir: String, qnnDir: String): String =
+        if (OnnxVisionEngine.hasAnyNeuralModel()) "onnx+mlkit3d" else "mlkit3d"
+    fun probeTier(libDir: String, qnnDir: String): String =
+        if (OnnxVisionEngine.hasAnyNeuralModel()) "onnx" else "mlkit"
+    fun probeTierChain(libDir: String, qnnDir: String): String = probeTier(libDir, qnnDir)
     fun probeFp16(libDir: String, qnnDir: String, canaryDir: String): String = "yes"
     fun setForcedBackend(backend: String) {}
     fun setNcnnGpu(unit: String) {}
     fun setNcnnLowMemory(low: String) {}
-    fun runtimeNote(): String = "Google ML Kit Face Detection + On-Device Kotlin Pipeline"
+    fun runtimeNote(): String = if (OnnxVisionEngine.hasAnyNeuralModel()) {
+        "ONNX Neural Runtime + 468pt 3D Face Mesh + Laplacian Pyramid"
+    } else {
+        "Offline 468pt 3D Face Mesh + Neural Selfie Segmentation + Laplacian Pyramid"
+    }
 
     fun probeDeviceInfo(libDir: String, qnnDir: String): String {
         val socModel = Build.SOC_MODEL.takeIf { it.isNotBlank() && it != "unknown" } ?: Build.HARDWARE
-        return "ok=1;arch=0;vtcm=0;soc=${socModel.hashCode()};tier=mlkit;backend=mlkit;gpu=1"
+        val backendTag = if (OnnxVisionEngine.hasAnyNeuralModel()) "onnx" else "mlkit"
+        return "ok=1;arch=0;vtcm=0;soc=${socModel.hashCode()};tier=$backendTag;backend=$backendTag;gpu=1"
     }
 
     // -------------------------------------------------------------------------
@@ -687,7 +710,11 @@ object NativePipe {
         return ((1.0 - dot) * 0.5).toFloat().coerceIn(0f, 1f)
     }
 
-    private fun extractSourceFace(bmp: Bitmap, face: DetectedFace): SourceFace {
+    private fun extractSourceFace(
+        bmp: Bitmap,
+        face: DetectedFace,
+        mesh: OfflineVisionEngine.MeshData?,
+    ): SourceFace {
         val patchSize = 256
         val patch = Bitmap.createBitmap(patchSize, patchSize, Bitmap.Config.ARGB_8888)
         val c = Canvas(patch)
@@ -714,6 +741,16 @@ object NativePipe {
             return PointF(arr[0], arr[1])
         }
 
+        val patchMesh = mesh?.let { OfflineVisionEngine.transformMesh(it, m) }
+        val arcEmb = OnnxVisionEngine.extractArcFaceEmbedding(
+            bmp = bmp,
+            leftEye = face.leftEye,
+            rightEye = face.rightEye,
+            nose = face.nose,
+            mouthLeft = face.mouthLeft,
+            mouthRight = face.mouthRight,
+        )
+
         return SourceFace(
             patch = patch,
             leftEye = mapPt(face.leftEye),
@@ -727,6 +764,8 @@ object NativePipe {
             chin = mapPt(face.chin),
             forehead = mapPt(face.forehead),
             embedding = face.embedding,
+            mesh = patchMesh,
+            arcFaceEmb = arcEmb,
         )
     }
 
@@ -761,7 +800,10 @@ object NativePipe {
             errorMsg = "no face detected in source image"
             return false
         }
-        val src = extractSourceFace(bmp, faces.first())
+        val meshes = OfflineVisionEngine.detectMeshes(bmp)
+        val bestFace = faces.first()
+        val bestMesh = OfflineVisionEngine.matchMeshToBox(meshes, bestFace.box)
+        val src = extractSourceFace(bmp, bestFace, bestMesh)
         synchronized(lock) {
             sourceFaces.clear()
             sourceFaces.add(src)
@@ -781,7 +823,10 @@ object NativePipe {
             errorMsg = "no face detected in source image"
             return -1
         }
-        val src = extractSourceFace(bmp, faces.first())
+        val meshes = OfflineVisionEngine.detectMeshes(bmp)
+        val bestFace = faces.first()
+        val bestMesh = OfflineVisionEngine.matchMeshToBox(meshes, bestFace.box)
+        val src = extractSourceFace(bmp, bestFace, bestMesh)
         synchronized(lock) {
             sourceFaces.add(src)
             return sourceFaces.lastIndex
@@ -1001,6 +1046,8 @@ object NativePipe {
         val bmp = bgrToBitmap(bgr, w, h)
         val tDet0 = System.nanoTime()
         val faces = detectBitmap(bmp)
+        val meshes = if (faces.isNotEmpty()) OfflineVisionEngine.detectMeshes(bmp) else emptyList()
+        val segMask = if (faces.isNotEmpty()) OfflineVisionEngine.segmentPerson(bmp, stream = false) else null
         val detMs = (System.nanoTime() - tDet0) / 1_000_000L
 
         if (faces.isEmpty()) {
@@ -1054,7 +1101,8 @@ object NativePipe {
                 }
                 val src = chosenSlot?.let { slots.getOrNull(it) }
                 if (src != null) {
-                    compositeSwappedFace(canvas, bmp, face, src, opts)
+                    val tgtMesh = OfflineVisionEngine.matchMeshToBox(meshes, face.box)
+                    compositeSwappedFace(canvas, bmp, face, src, opts, tgtMesh, segMask, useLaplacian = true)
                     changed = true
                 }
             }
@@ -1111,12 +1159,24 @@ object NativePipe {
             shouldDetect = period <= 1 || cachedLiveFaces.isEmpty() || (liveFrameCounter % period == 1)
         }
 
-        val faces = if (shouldDetect) {
-            detectBitmap(workBmp).also {
-                synchronized(lock) { cachedLiveFaces = it }
+        val faces: List<DetectedFace>
+        val meshes: List<OfflineVisionEngine.MeshData>
+        val segMask: OfflineVisionEngine.SegMask?
+        if (shouldDetect) {
+            faces = detectBitmap(workBmp)
+            meshes = if (faces.isNotEmpty()) OfflineVisionEngine.detectMeshes(workBmp) else emptyList()
+            segMask = if (faces.isNotEmpty()) OfflineVisionEngine.segmentPerson(workBmp, stream = true) else null
+            synchronized(lock) {
+                cachedLiveFaces = faces
+                cachedLiveMeshes = meshes
+                cachedLiveSeg = segMask
             }
         } else {
-            synchronized(lock) { cachedLiveFaces }
+            synchronized(lock) {
+                faces = cachedLiveFaces
+                meshes = cachedLiveMeshes
+                segMask = cachedLiveSeg
+            }
         }
 
         // Resolve queued assignment tap (sent in display dstW x dstH coordinates)
@@ -1208,7 +1268,19 @@ object NativePipe {
                     } else activeSlot
                 } else activeSlot
                 val src = chosenSlot?.let { slots.getOrNull(it) }
-                if (src != null) compositeSwappedFace(canvas, workBmp, face, src, opts)
+                if (src != null) {
+                    val tgtMesh = OfflineVisionEngine.matchMeshToBox(meshes, face.box)
+                    compositeSwappedFace(
+                        canvas = canvas,
+                        targetBmp = workBmp,
+                        targetFace = face,
+                        source = src,
+                        opts = opts,
+                        targetMesh = tgtMesh,
+                        segMask = segMask,
+                        useLaplacian = period <= 2,
+                    )
+                }
             }
         }
 
@@ -1343,6 +1415,9 @@ object NativePipe {
         targetFace: DetectedFace,
         source: SourceFace,
         opts: SwapOptions,
+        targetMesh: OfflineVisionEngine.MeshData? = null,
+        segMask: OfflineVisionEngine.SegMask? = null,
+        useLaplacian: Boolean = true,
     ) {
         val box = targetFace.box
         val pad = opts.maskPadding
@@ -1351,7 +1426,6 @@ object NativePipe {
         val padBottom = (pad.getOrElse(2) { 0 } / 100f).coerceIn(0f, 0.45f)
         val padLeft = (pad.getOrElse(3) { 0 } / 100f).coerceIn(0f, 0.45f)
 
-        // Expand slightly around contour for smooth blur falloff while clamped to target bounds
         val marginX = box.width() * 0.08f
         val marginY = box.height() * 0.08f
         val bx0 = (box.left - marginX).roundToInt().coerceIn(0, targetBmp.width - 1)
@@ -1371,153 +1445,6 @@ object NativePipe {
 
         fun toLocal(p: PointF): PointF = PointF((p.x - bx0) * sx, (p.y - by0) * sy)
 
-        val tgtLeftEye = toLocal(targetFace.leftEye)
-        val tgtRightEye = toLocal(targetFace.rightEye)
-        val srcCx = (source.leftEye.x + source.rightEye.x) * 0.5f
-        val srcCy = (source.leftEye.y + source.rightEye.y) * 0.5f
-        val srcEyeDist = hypot(
-            source.rightEye.x - source.leftEye.x,
-            source.rightEye.y - source.leftEye.y,
-        ).coerceAtLeast(1f)
-
-        val dstCx = (tgtLeftEye.x + tgtRightEye.x) * 0.5f
-        val dstCy = (tgtLeftEye.y + tgtRightEye.y) * 0.5f
-        val dstEyeDist = hypot(
-            tgtRightEye.x - tgtLeftEye.x,
-            tgtRightEye.y - tgtLeftEye.y,
-        ).coerceAtLeast(pw * 0.24f)
-        val baseScale = dstEyeDist / srcEyeDist
-
-        val baseM = Matrix().apply {
-            postTranslate(-srcCx, -srcCy)
-            postRotate(targetFace.rollDeg)
-            postScale(baseScale, baseScale)
-            postTranslate(dstCx, dstCy)
-        }
-
-        // Multi-point facial landmark correspondence (eyes, nose, mouth, cheeks, chin, forehead)
-        val srcCtrl = arrayOf(
-            source.leftEye,
-            source.rightEye,
-            source.nose,
-            source.mouthLeft,
-            source.mouthRight,
-            source.mouthBottom,
-            source.leftCheek,
-            source.rightCheek,
-            source.chin,
-            source.forehead,
-        )
-        val tgtCtrl = arrayOf(
-            tgtLeftEye,
-            tgtRightEye,
-            toLocal(targetFace.nose),
-            toLocal(targetFace.mouthLeft),
-            toLocal(targetFace.mouthRight),
-            toLocal(targetFace.mouthBottom),
-            toLocal(targetFace.leftCheek),
-            toLocal(targetFace.rightCheek),
-            toLocal(targetFace.chin),
-            toLocal(targetFace.forehead),
-        )
-
-        val maxDisp = max(pw, ph) * 0.22f
-        val affX = FloatArray(srcCtrl.size)
-        val affY = FloatArray(srcCtrl.size)
-        val dispX = FloatArray(srcCtrl.size)
-        val dispY = FloatArray(srcCtrl.size)
-        val tmpPt = FloatArray(2)
-        for (i in srcCtrl.indices) {
-            tmpPt[0] = srcCtrl[i].x
-            tmpPt[1] = srcCtrl[i].y
-            baseM.mapPoints(tmpPt)
-            affX[i] = tmpPt[0]
-            affY[i] = tmpPt[1]
-            val dx = tgtCtrl[i].x - tmpPt[0]
-            val dy = tgtCtrl[i].y - tmpPt[1]
-            val mag = hypot(dx, dy)
-            if (mag > maxDisp && mag > 1e-3f) {
-                val k = maxDisp / mag
-                dispX[i] = dx * k
-                dispY[i] = dy * k
-            } else {
-                dispX[i] = dx
-                dispY[i] = dy
-            }
-        }
-
-        // Build 16x16 IDW-warped mesh from source 256x256 patch -> local target space
-        val meshN = 16
-        val verts = FloatArray((meshN + 1) * (meshN + 1) * 2)
-        val sigmaSq = (dstEyeDist * 0.72f).let { it * it }.coerceAtLeast(16f)
-        val srcSize = source.patch.width.toFloat()
-        var vi = 0
-        for (gy in 0..meshN) {
-            val v = gy.toFloat() / meshN * srcSize
-            for (gx in 0..meshN) {
-                val u = gx.toFloat() / meshN * srcSize
-                tmpPt[0] = u
-                tmpPt[1] = v
-                baseM.mapPoints(tmpPt)
-                val px = tmpPt[0]
-                val py = tmpPt[1]
-                var sumW = 0f
-                var shiftX = 0f
-                var shiftY = 0f
-                for (k in srcCtrl.indices) {
-                    val rx = px - affX[k]
-                    val ry = py - affY[k]
-                    val w = 1f / (rx * rx + ry * ry + sigmaSq)
-                    sumW += w
-                    shiftX += w * dispX[k]
-                    shiftY += w * dispY[k]
-                }
-                val invW = if (sumW > 1e-8f) 1f / sumW else 0f
-                verts[vi++] = px + shiftX * invW
-                verts[vi++] = py + shiftY * invW
-            }
-        }
-
-        val warpedSrcBmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
-        Canvas(warpedSrcBmp).drawBitmapMesh(
-            source.patch,
-            meshN,
-            meshN,
-            verts,
-            0,
-            null,
-            0,
-            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
-        )
-
-        // Build contour-guided soft inpainting mask
-        val contourPts = targetFace.faceContour.map(::toLocal)
-        val cCx = contourPts.sumOf { it.x.toDouble() }.toFloat() / contourPts.size.coerceAtLeast(1)
-        val cCy = contourPts.sumOf { it.y.toDouble() }.toFloat() / contourPts.size.coerceAtLeast(1)
-
-        val contourPath = Path()
-        contourPts.forEachIndexed { idx, pt ->
-            val dx = pt.x - cCx
-            val dy = pt.y - cCy
-            val padFactorX = if (dx < 0f) 1f - padLeft else 1f - padRight
-            val padFactorY = if (dy < 0f) 1f - padTop else 1f - padBottom
-            // Slightly tuck forehead/jaw contour inward (0.94x) so hair/ears/collar never clip
-            val mx = cCx + dx * 0.94f * padFactorX
-            val my = cCy + dy * 0.94f * padFactorY
-            if (idx == 0) contourPath.moveTo(mx, my) else contourPath.lineTo(mx, my)
-        }
-        contourPath.close()
-
-        val maskBmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
-        val blurPx = (min(pw, ph) * (0.045f + opts.maskBlur.coerceIn(0.05f, 0.95f) * 0.13f))
-            .coerceIn(2f, 34f)
-        val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.FILL
-            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-        }
-        Canvas(maskBmp).drawPath(contourPath, maskPaint)
-
         // Read target patch at (pw, ph)
         val tgtLocalBmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
         Canvas(tgtLocalBmp).drawBitmap(
@@ -1527,15 +1454,201 @@ object NativePipe {
             Paint(Paint.FILTER_BITMAP_FLAG),
         )
 
+        // 1. Try ONNX Neural Swapper (HyperSwap / InSwapper) when `.onnx` models are present on disk
+        var neuralSwapped = false
+        var neuralEnhanced = false
+        var warpedSrcBmp: Bitmap? = null
+
+        if (OnnxVisionEngine.hasSwapperReady(opts.swapper)) {
+            val arcEmb = source.arcFaceEmb ?: OnnxVisionEngine.extractArcFaceEmbedding(
+                source.patch, source.leftEye, source.rightEye, source.nose, source.mouthLeft, source.mouthRight
+            )?.also { source.arcFaceEmb = it }
+            if (arcEmb != null) {
+                val swappedPair = OnnxVisionEngine.runNeuralSwapper(
+                    targetBmp = targetBmp,
+                    leftEye = targetFace.leftEye,
+                    rightEye = targetFace.rightEye,
+                    nose = targetFace.nose,
+                    mouthLeft = targetFace.mouthLeft,
+                    mouthRight = targetFace.mouthRight,
+                    sourceArcFaceEmbedding = arcEmb,
+                    swapperName = opts.swapper,
+                )
+                if (swappedPair != null) {
+                    var neuralCrop = swappedPair.first
+                    if (opts.faceEnhance && OnnxVisionEngine.hasEnhancerReady()) {
+                        OnnxVisionEngine.enhanceWithGpen(neuralCrop)?.let {
+                            neuralCrop = it
+                            neuralEnhanced = true
+                        }
+                    }
+                    val invM = Matrix()
+                    if (swappedPair.second.invert(invM)) {
+                        val outBmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+                        val c = Canvas(outBmp)
+                        c.drawBitmap(tgtLocalBmp, 0f, 0f, null)
+                        val mapM = Matrix(invM).apply {
+                            postTranslate(-bx0.toFloat(), -by0.toFloat())
+                            postScale(sx, sy)
+                        }
+                        c.drawBitmap(neuralCrop, mapM, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                        warpedSrcBmp = outBmp
+                        neuralSwapped = true
+                    }
+                }
+            }
+        }
+
+        // 2. Otherwise use Bundled 468-Point 3D Face Mesh triangulation (or 10-point IDW fallback)
+        if (warpedSrcBmp == null && source.mesh != null && targetMesh != null) {
+            warpedSrcBmp = OfflineVisionEngine.warpWith3DFaceMesh(
+                sourcePatch = source.patch,
+                sourceMesh = source.mesh,
+                targetMesh = targetMesh,
+                pw = pw,
+                ph = ph,
+                toLocal = ::toLocal,
+            )
+        }
+
+        if (warpedSrcBmp == null) {
+            val tgtLeftEye = toLocal(targetFace.leftEye)
+            val tgtRightEye = toLocal(targetFace.rightEye)
+            val srcCx = (source.leftEye.x + source.rightEye.x) * 0.5f
+            val srcCy = (source.leftEye.y + source.rightEye.y) * 0.5f
+            val srcEyeDist = hypot(
+                source.rightEye.x - source.leftEye.x,
+                source.rightEye.y - source.leftEye.y,
+            ).coerceAtLeast(1f)
+            val dstCx = (tgtLeftEye.x + tgtRightEye.x) * 0.5f
+            val dstCy = (tgtLeftEye.y + tgtRightEye.y) * 0.5f
+            val dstEyeDist = hypot(
+                tgtRightEye.x - tgtLeftEye.x,
+                tgtRightEye.y - tgtLeftEye.y,
+            ).coerceAtLeast(pw * 0.24f)
+            val baseScale = dstEyeDist / srcEyeDist
+
+            val baseM = Matrix().apply {
+                postTranslate(-srcCx, -srcCy)
+                postRotate(targetFace.rollDeg)
+                postScale(baseScale, baseScale)
+                postTranslate(dstCx, dstCy)
+            }
+
+            val srcCtrl = arrayOf(
+                source.leftEye, source.rightEye, source.nose,
+                source.mouthLeft, source.mouthRight, source.mouthBottom,
+                source.leftCheek, source.rightCheek, source.chin, source.forehead,
+            )
+            val tgtCtrl = arrayOf(
+                tgtLeftEye, tgtRightEye, toLocal(targetFace.nose),
+                toLocal(targetFace.mouthLeft), toLocal(targetFace.mouthRight), toLocal(targetFace.mouthBottom),
+                toLocal(targetFace.leftCheek), toLocal(targetFace.rightCheek), toLocal(targetFace.chin), toLocal(targetFace.forehead),
+            )
+            val maxDisp = max(pw, ph) * 0.22f
+            val affX = FloatArray(srcCtrl.size)
+            val affY = FloatArray(srcCtrl.size)
+            val dispX = FloatArray(srcCtrl.size)
+            val dispY = FloatArray(srcCtrl.size)
+            val tmpPt = FloatArray(2)
+            for (i in srcCtrl.indices) {
+                tmpPt[0] = srcCtrl[i].x; tmpPt[1] = srcCtrl[i].y
+                baseM.mapPoints(tmpPt)
+                affX[i] = tmpPt[0]; affY[i] = tmpPt[1]
+                val dx = tgtCtrl[i].x - tmpPt[0]
+                val dy = tgtCtrl[i].y - tmpPt[1]
+                val mag = hypot(dx, dy)
+                if (mag > maxDisp && mag > 1e-3f) {
+                    val k = maxDisp / mag
+                    dispX[i] = dx * k; dispY[i] = dy * k
+                } else {
+                    dispX[i] = dx; dispY[i] = dy
+                }
+            }
+            val meshN = 16
+            val verts = FloatArray((meshN + 1) * (meshN + 1) * 2)
+            val sigmaSq = (dstEyeDist * 0.72f).let { it * it }.coerceAtLeast(16f)
+            val srcSize = source.patch.width.toFloat()
+            var vi = 0
+            for (gy in 0..meshN) {
+                val v = gy.toFloat() / meshN * srcSize
+                for (gx in 0..meshN) {
+                    val u = gx.toFloat() / meshN * srcSize
+                    tmpPt[0] = u; tmpPt[1] = v
+                    baseM.mapPoints(tmpPt)
+                    val px = tmpPt[0]; val py = tmpPt[1]
+                    var sumW = 0f; var shiftX = 0f; var shiftY = 0f
+                    for (k in srcCtrl.indices) {
+                        val rx = px - affX[k]; val ry = py - affY[k]
+                        val w = 1f / (rx * rx + ry * ry + sigmaSq)
+                        sumW += w; shiftX += w * dispX[k]; shiftY += w * dispY[k]
+                    }
+                    val invW = if (sumW > 1e-8f) 1f / sumW else 0f
+                    verts[vi++] = px + shiftX * invW
+                    verts[vi++] = py + shiftY * invW
+                }
+            }
+            val fallbackBmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+            Canvas(fallbackBmp).drawBitmapMesh(
+                source.patch, meshN, meshN, verts, 0, null, 0,
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+            )
+            warpedSrcBmp = fallbackBmp
+        }
+
+        var finalWarpedBmp: Bitmap = warpedSrcBmp ?: tgtLocalBmp
+
+        // Optional GPEN enhancement on 3D-warped result if not already enhanced
+        if (!neuralEnhanced && opts.faceEnhance && OnnxVisionEngine.hasEnhancerReady()) {
+            OnnxVisionEngine.enhanceWithGpen(finalWarpedBmp)?.let { enhanced ->
+                finalWarpedBmp = Bitmap.createScaledBitmap(enhanced, pw, ph, true)
+                neuralEnhanced = true
+            }
+        }
+
+        // 3. Contour & Neural Semantic Face Mask (BiSeNet ONNX if present, else 3D FaceOval + SelfieSeg)
+        val contourPts: List<PointF> = if (targetMesh != null && targetMesh.ovalXs.size >= 12) {
+            List(targetMesh.ovalXs.size) { i -> toLocal(PointF(targetMesh.ovalXs[i], targetMesh.ovalYs[i])) }
+        } else {
+            targetFace.faceContour.map(::toLocal)
+        }
+        val cCx = contourPts.sumOf { it.x.toDouble() }.toFloat() / contourPts.size.coerceAtLeast(1)
+        val cCy = contourPts.sumOf { it.y.toDouble() }.toFloat() / contourPts.size.coerceAtLeast(1)
+
+        val contourPath = Path()
+        contourPts.forEachIndexed { idx, pt ->
+            val dx = pt.x - cCx
+            val dy = pt.y - cCy
+            val padFactorX = if (dx < 0f) 1f - padLeft else 1f - padRight
+            val padFactorY = if (dy < 0f) 1f - padTop else 1f - padBottom
+            val mx = cCx + dx * 0.94f * padFactorX
+            val my = cCy + dy * 0.94f * padFactorY
+            if (idx == 0) contourPath.moveTo(mx, my) else contourPath.lineTo(mx, my)
+        }
+        contourPath.close()
+
+        val maskBmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+        val blurPx = (min(pw, ph) * (0.045f + opts.maskBlur.coerceIn(0.05f, 0.95f) * 0.12f))
+            .coerceIn(2f, 32f)
+        val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+        Canvas(maskBmp).drawPath(contourPath, maskPaint)
+
         val count = pw * ph
         val srcPx = IntArray(count)
         val tgtPx = IntArray(count)
         val maskPx = IntArray(count)
-        warpedSrcBmp.getPixels(srcPx, 0, pw, 0, 0, pw, ph)
+        finalWarpedBmp.getPixels(srcPx, 0, pw, 0, 0, pw, ph)
         tgtLocalBmp.getPixels(tgtPx, 0, pw, 0, 0, pw, ph)
         maskBmp.getPixels(maskPx, 0, pw, 0, 0, pw, ph)
 
-        // Compute YCbCr stats + spatial lighting gradient on interior face pixels
+        val parsedFaceMask = if (OnnxVisionEngine.hasFaceParserReady()) {
+            OnnxVisionEngine.parseFaceMask(tgtLocalBmp, pw, ph)
+        } else null
+
         var sumSY = 0.0; var sumSY2 = 0.0; var sumSCb = 0.0; var sumSCr = 0.0
         var sumTY = 0.0; var sumTY2 = 0.0; var sumTCb = 0.0; var sumTCr = 0.0
         var nCore = 0
@@ -1553,15 +1666,26 @@ object NativePipe {
 
         val halfW = (pw * 0.5f).coerceAtLeast(1f)
         val halfH = (ph * 0.5f).coerceAtLeast(1f)
+        val imgW = targetBmp.width.toFloat().coerceAtLeast(1f)
+        val imgH = targetBmp.height.toFloat().coerceAtLeast(1f)
 
         for (y in 0 until ph) {
             val ny = ((y - halfH) / halfH).toDouble()
+            val normImgY = (by0 + y / sy) / imgH
             val rowOff = y * pw
             for (x in 0 until pw) {
                 val i = rowOff + x
                 val ma = ((maskPx[i] ushr 24) and 0xFF) / 255f
                 val sa = ((srcPx[i] ushr 24) and 0xFF) / 255f
-                val a = ma * sa
+                var a = ma * sa
+                if (segMask != null && a > 0.005f) {
+                    val normImgX = (bx0 + x / sx) / imgW
+                    val fg = segMask.sample(normImgX, normImgY)
+                    if (fg < 0.75f) a *= (fg / 0.75f).coerceIn(0.15f, 1f)
+                }
+                if (parsedFaceMask != null && a > 0.005f) {
+                    a *= parsedFaceMask[i].coerceIn(0f, 1f)
+                }
                 alphaMask[i] = a
                 if (a <= 0.005f) continue
 
@@ -1572,9 +1696,7 @@ object NativePipe {
                 val syVal = 0.299f * sr + 0.587f * sg + 0.114f * sb
                 val scbVal = -0.168736f * sr - 0.331264f * sg + 0.5f * sb
                 val scrVal = 0.5f * sr - 0.418688f * sg - 0.081312f * sb
-                srcY[i] = syVal
-                srcCb[i] = scbVal
-                srcCr[i] = scrVal
+                srcY[i] = syVal; srcCb[i] = scbVal; srcCr[i] = scrVal
 
                 val tp = tgtPx[i]
                 val tr = ((tp ushr 16) and 0xFF).toFloat()
@@ -1583,9 +1705,7 @@ object NativePipe {
                 val tyVal = 0.299f * tr + 0.587f * tg + 0.114f * tb
                 val tcbVal = -0.168736f * tr - 0.331264f * tg + 0.5f * tb
                 val tcrVal = 0.5f * tr - 0.418688f * tg - 0.081312f * tb
-                tgtY[i] = tyVal
-                tgtCb[i] = tcbVal
-                tgtCr[i] = tcrVal
+                tgtY[i] = tyVal; tgtCb[i] = tcbVal; tgtCr[i] = tcrVal
 
                 if (a > 0.45f) {
                     sumSY += syVal; sumSY2 += syVal * syVal; sumSCb += scbVal; sumSCr += scrVal
@@ -1607,19 +1727,38 @@ object NativePipe {
         val stdTY = sqrt((sumTY2 * invN - meanTY * meanTY).coerceAtLeast(16.0)).toFloat()
         val yGain = (stdTY / stdSY).coerceIn(0.68f, 1.38f)
 
-        val dCb = ((sumTCb - sumSCb) * invN).toFloat()
-        val dCr = ((sumTCr - sumSCr) * invN).toFloat()
-        val chromaTransfer = 0.85f
+        val meanTCb = (sumTCb * invN).toFloat()
+        val meanTCr = (sumTCr * invN).toFloat()
+        val dCb = meanTCb - (sumSCb * invN).toFloat()
+        val dCr = meanTCr - (sumSCr * invN).toFloat()
+        val chromaTransfer = if (neuralSwapped) 0.55f else 0.88f
         val variantCrShift = when (opts.swapper) {
-            "hyperswap_1b" -> 2.5f
+            "hyperswap_1b" -> 2.0f
             "hyperswap_1c" -> -1.5f
             else -> 0f
         }
 
-        // Directional illumination tilt (left-right and top-bottom shading difference)
+        // Preserve foreground bangs / glasses occlusion when BiSeNet parser isn't loaded
+        if (parsedFaceMask == null) {
+            OfflineVisionEngine.applyOcclusionAwareness(
+                alphaMask = alphaMask,
+                tgtY = tgtY,
+                tgtCb = tgtCb,
+                tgtCr = tgtCr,
+                meanTY = meanTY,
+                meanTCb = meanTCb,
+                meanTCr = meanTCr,
+                pw = pw,
+                ph = ph,
+            )
+        }
+
         val normG = (gradTW * 0.5).coerceAtLeast(1.0)
-        val lightSlopeX = (((gradTX - gradSX) / normG) * 0.65).toFloat().coerceIn(-36f, 36f)
-        val lightSlopeY = (((gradTY - gradSY) / normG) * 0.55).toFloat().coerceIn(-28f, 28f)
+        val lightSlopeX = (((gradTX - gradSX) / normG) * (if (neuralSwapped) 0.35 else 0.65)).toFloat().coerceIn(-36f, 36f)
+        val lightSlopeY = (((gradTY - gradSY) / normG) * (if (neuralSwapped) 0.30 else 0.55)).toFloat().coerceIn(-28f, 28f)
+
+        // Subtle 3D yaw illumination compensation from 468-pt target head angle
+        val yawShade = (targetFace.yawDeg / 45f).coerceIn(-1f, 1f) * 14f
 
         val adjY = FloatArray(count)
         val adjCb = FloatArray(count)
@@ -1633,11 +1772,14 @@ object NativePipe {
                 val a = alphaMask[i]
                 if (a <= 0.005f) continue
                 val nx = (x - halfW) / halfW
-                var yVal = meanTY + (srcY[i] - meanSY) * yGain + nx * lightSlopeX + ny * lightSlopeY
+                var yVal = if (neuralSwapped) {
+                    srcY[i] + (meanTY - meanSY) * 0.45f + nx * lightSlopeX + ny * lightSlopeY
+                } else {
+                    meanTY + (srcY[i] - meanSY) * yGain + nx * (lightSlopeX - yawShade * 0.3f) + ny * lightSlopeY
+                }
                 var cbVal = srcCb[i] + dCb * chromaTransfer
                 var crVal = srcCr[i] + dCr * chromaTransfer + variantCrShift
 
-                // Boundary harmonization in feather band eliminates edge color rings
                 if (a < 0.72f) {
                     val edgeMix = ((0.72f - a) / 0.72f) * 0.55f
                     yVal += (tgtY[i] - yVal) * edgeMix
@@ -1651,14 +1793,12 @@ object NativePipe {
             }
         }
 
-        // Unsharp-mask detail enhancement when Face Enhancer is enabled
-        if (opts.faceEnhance && opts.enhanceBlend > 0.01f && pw >= 3 && ph >= 3) {
+        // Unsharp-mask detail enhancement when Face Enhancer is enabled and GPEN wasn't run
+        if (!neuralEnhanced && opts.faceEnhance && opts.enhanceBlend > 0.01f && pw >= 3 && ph >= 3) {
             val sharpStrength = opts.enhanceBlend.coerceIn(0f, 1f) * 0.85f
             val baseY = adjY.copyOf()
             for (y in 1 until ph - 1) {
-                val r0 = (y - 1) * pw
-                val r1 = y * pw
-                val r2 = (y + 1) * pw
+                val r0 = (y - 1) * pw; val r1 = y * pw; val r2 = (y + 1) * pw
                 for (x in 1 until pw - 1) {
                     val i = r1 + x
                     if (alphaMask[i] <= 0.08f) continue
@@ -1673,30 +1813,68 @@ object NativePipe {
             }
         }
 
-        // Blend harmonized source back onto target pixels inside local patch
-        val blendWeight = (0.35f + opts.weight.coerceIn(0f, 1f) * 0.65f).coerceIn(0.15f, 1f)
-        for (i in 0 until count) {
-            val a = alphaMask[i] * blendWeight
-            if (a <= 0.005f) continue
-            val yOut = adjY[i]
-            val cbOut = adjCb[i]
-            val crOut = adjCr[i]
-            val sr = (yOut + 1.402f * crOut).coerceIn(0f, 255f)
-            val sg = (yOut - 0.344136f * cbOut - 0.714136f * crOut).coerceIn(0f, 255f)
-            val sb = (yOut + 1.772f * cbOut).coerceIn(0f, 255f)
-
-            val tp = tgtPx[i]
-            val tr = ((tp ushr 16) and 0xFF).toFloat()
-            val tg = ((tp ushr 8) and 0xFF).toFloat()
-            val tb = (tp and 0xFF).toFloat()
-
-            val r = (tr + (sr - tr) * a).roundToInt().coerceIn(0, 255)
-            val g = (tg + (sg - tg) * a).roundToInt().coerceIn(0, 255)
-            val b = (tb + (sb - tb) * a).roundToInt().coerceIn(0, 255)
-            tgtPx[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        val blendWeight = if (neuralSwapped) {
+            (0.45f + opts.weight.coerceIn(0f, 1f) * 0.55f).coerceIn(0.2f, 1f)
+        } else {
+            (0.40f + opts.weight.coerceIn(0f, 1f) * 0.60f).coerceIn(0.2f, 1f)
         }
 
-        tgtLocalBmp.setPixels(tgtPx, 0, pw, 0, 0, pw, ph)
+        if (useLaplacian) {
+            val srcR = FloatArray(count)
+            val srcG = FloatArray(count)
+            val srcB = FloatArray(count)
+            val tgtR = FloatArray(count)
+            val tgtG = FloatArray(count)
+            val tgtB = FloatArray(count)
+            val finalMask = FloatArray(count)
+            for (i in 0 until count) {
+                val tp = tgtPx[i]
+                val tr = ((tp ushr 16) and 0xFF).toFloat()
+                val tg = ((tp ushr 8) and 0xFF).toFloat()
+                val tb = (tp and 0xFF).toFloat()
+                tgtR[i] = tr; tgtG[i] = tg; tgtB[i] = tb
+
+                val a = (alphaMask[i] * blendWeight).coerceIn(0f, 1f)
+                finalMask[i] = a
+                if (a > 0.005f) {
+                    val yOut = adjY[i]; val cbOut = adjCb[i]; val crOut = adjCr[i]
+                    srcR[i] = (yOut + 1.402f * crOut).coerceIn(0f, 255f)
+                    srcG[i] = (yOut - 0.344136f * cbOut - 0.714136f * crOut).coerceIn(0f, 255f)
+                    srcB[i] = (yOut + 1.772f * cbOut).coerceIn(0f, 255f)
+                } else {
+                    srcR[i] = tr; srcG[i] = tg; srcB[i] = tb
+                }
+            }
+            val blended = OfflineVisionEngine.laplacianPyramidBlend(
+                srcR = srcR, srcG = srcG, srcB = srcB,
+                tgtR = tgtR, tgtG = tgtG, tgtB = tgtB,
+                mask = finalMask,
+                w = pw,
+                h = ph,
+            )
+            tgtLocalBmp.setPixels(blended, 0, pw, 0, 0, pw, ph)
+        } else {
+            for (i in 0 until count) {
+                val a = alphaMask[i] * blendWeight
+                if (a <= 0.005f) continue
+                val yOut = adjY[i]; val cbOut = adjCb[i]; val crOut = adjCr[i]
+                val sr = (yOut + 1.402f * crOut).coerceIn(0f, 255f)
+                val sg = (yOut - 0.344136f * cbOut - 0.714136f * crOut).coerceIn(0f, 255f)
+                val sb = (yOut + 1.772f * cbOut).coerceIn(0f, 255f)
+
+                val tp = tgtPx[i]
+                val tr = ((tp ushr 16) and 0xFF).toFloat()
+                val tg = ((tp ushr 8) and 0xFF).toFloat()
+                val tb = (tp and 0xFF).toFloat()
+
+                val r = (tr + (sr - tr) * a).roundToInt().coerceIn(0, 255)
+                val g = (tg + (sg - tg) * a).roundToInt().coerceIn(0, 255)
+                val b = (tb + (sb - tb) * a).roundToInt().coerceIn(0, 255)
+                tgtPx[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+            tgtLocalBmp.setPixels(tgtPx, 0, pw, 0, 0, pw, ph)
+        }
+
         canvas.drawBitmap(
             tgtLocalBmp,
             Rect(0, 0, pw, ph),

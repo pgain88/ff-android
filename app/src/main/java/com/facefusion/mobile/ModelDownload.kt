@@ -160,9 +160,31 @@ object ModelDownload {
         return ImportResult(imported = imported, failed = failed)
     }
 
+    private fun hostRoot(): String =
+        if (source == SOURCE_MIRROR) "https://hf-mirror.com/" else "https://huggingface.co/"
+
+    private fun onnxCandidateUrls(fileName: String): List<String> {
+        val host = hostRoot()
+        return when {
+            fileName.startsWith("hyperswap_", ignoreCase = true) -> listOf(
+                "${host}facefusion/models-3.3.0/resolve/main/$fileName",
+                "${host}facefusion/models-3.0.0/resolve/main/$fileName",
+            )
+            fileName.equals("inswapper_128.onnx", ignoreCase = true) -> listOf(
+                "${host}ModelsLab/inswapper/resolve/main/inswapper_128.onnx",
+                "${host}mikestealth/inswapper/resolve/main/inswapper_128.onnx",
+                "${host}facefusion/models-3.0.0/resolve/main/inswapper_128.onnx",
+            )
+            else -> listOf(
+                "${host}facefusion/models-3.0.0/resolve/main/$fileName",
+                "${host}facefusion/models-3.3.0/resolve/main/$fileName",
+            )
+        }
+    }
+
     /**
-     * Self-acquires one or more `.bin` / `.ncnn.*` model files from Hugging Face or hf-mirror.com
-     * into [ModelPaths.dir]. Performs zero SHA-256 hash or expected byte-size verification.
+     * Self-acquires one or more `.onnx`, `.bin`, or `.ncnn.*` model files from Hugging Face or
+     * hf-mirror.com into [ModelPaths.dir]. Performs zero SHA-256 hash or expected byte-size verification.
      */
     suspend fun acquireModelFiles(
         context: Context,
@@ -185,7 +207,8 @@ object ModelDownload {
         val baseUrl = activeBaseUrl()
 
         try {
-            val manifestPaths = fetchManifestPathIndex(baseUrl)
+            val needBinManifest = cleanNames.any { !it.endsWith(".onnx", ignoreCase = true) }
+            val manifestPaths = if (needBinManifest) fetchManifestPathIndex(baseUrl) else emptyMap()
 
             for (name in cleanNames) {
                 if (cancelRequested) {
@@ -197,8 +220,12 @@ object ModelDownload {
                 downloadedBytes = 0L
                 totalBytes = 0L
 
-                val candidates = candidateRelativePaths(name, tierHint, manifestPaths)
-                val res = downloadFirstAvailable(baseUrl, destDir, name, candidates)
+                val candidateUrls = if (name.endsWith(".onnx", ignoreCase = true)) {
+                    onnxCandidateUrls(name)
+                } else {
+                    candidateRelativePaths(name, tierHint, manifestPaths).map { baseUrl + it.trimStart('/') }
+                }
+                val res = downloadFirstAvailable(destDir, name, candidateUrls)
                 if (res.isSuccess) {
                     imported += name
                 } else {
@@ -234,7 +261,7 @@ object ModelDownload {
             out += fileName
         } else {
             val suffixTier = TIER_SUFFIX_REGEX.find(fileName)?.groupValues?.getOrNull(1)
-            val tier = suffixTier ?: tierHint?.takeIf { it.isNotBlank() && it != ModelPaths.NCNN_TIER }
+            val tier = suffixTier ?: tierHint?.takeIf { it.isNotBlank() && it != ModelPaths.NCNN_TIER && it != ModelPaths.ONNX_TIER }
             if (!tier.isNullOrBlank()) {
                 out += "$tier/$fileName"
             }
@@ -299,17 +326,15 @@ object ModelDownload {
     }
 
     private fun downloadFirstAvailable(
-        baseUrl: String,
         destDir: File,
         fileName: String,
-        candidates: List<String>,
+        candidateUrls: List<String>,
     ): Result<Unit> {
         var lastErr: Throwable = IOException("File not found")
-        for (rel in candidates) {
+        for (url in candidateUrls) {
             if (cancelRequested) {
                 return Result.failure(IOException("cancelled"))
             }
-            val url = baseUrl + rel.trimStart('/')
             val tmp = File(destDir, "$fileName.downloading")
             val dest = File(destDir, fileName)
             var conn: HttpURLConnection? = null
@@ -317,7 +342,7 @@ object ModelDownload {
                 conn = openRedirectedConnection(url, connectMs = 20_000, readMs = 60_000)
                 val code = conn.responseCode
                 if (code !in 200..299) {
-                    lastErr = IOException("HTTP $code for $rel")
+                    lastErr = IOException("HTTP $code for $fileName")
                     continue
                 }
                 val contentLen = conn.contentLengthLong

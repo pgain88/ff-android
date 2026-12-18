@@ -16,10 +16,11 @@ import java.io.File
  */
 object ModelPaths {
 
+    const val ONNX_TIER = "onnx"
     const val NCNN_TIER = "ncnn"
     const val MLKIT_TIER = "mlkit"
     const val LIVEPORTRAIT = "liveportrait"
-    const val DEFAULT_GUIDANCE_TIER = "v79"
+    const val DEFAULT_GUIDANCE_TIER = ONNX_TIER
 
     private const val PREFS = "model_prefs"
     private const val KEY_FORCED_BACKEND = "forced_backend"
@@ -30,9 +31,19 @@ object ModelPaths {
     private const val KEY_REJECTED_WHY = "rejected_why_"
 
     val QNN_TIERS = listOf("v81s97", "v81", "v79", "v73", "v68")
-    val ALL_TIERS = QNN_TIERS + NCNN_TIER
+    val ALL_TIERS = listOf(ONNX_TIER) + QNN_TIERS + NCNN_TIER
 
     private val LIVEPORTRAIT_FILES = listOf("lp_feature", "lp_motion", "lp_gencut", "lp_mlp")
+
+    private val ONNX_FILES = mapOf(
+        "arcface" to "arcface_w600k_r50.onnx",
+        "hyperswap" to "hyperswap_1a_256.onnx",
+        "hyperswap_1b" to "hyperswap_1b_256.onnx",
+        "hyperswap_1c" to "hyperswap_1c_256.onnx",
+        "gpen" to "gpen_bfr_256.onnx",
+        "face_parser" to "bisenet_resnet_34.onnx",
+        "inswapper" to "inswapper_128.onnx",
+    )
 
     private val NCNN_STEMS = mapOf(
         "yoloface" to "yoloface_8n_b1",
@@ -52,6 +63,7 @@ object ModelPaths {
         "hyperswap_1b",
         "hyperswap_1c",
         "gpen",
+        "face_parser",
         "edtalk",
         LIVEPORTRAIT,
         "fan685",
@@ -61,7 +73,7 @@ object ModelPaths {
     private val BUILTIN_MODELS = setOf(
         "yoloface", "fan2d", "arcface",
         "hyperswap", "hyperswap_1b", "hyperswap_1c",
-        "gpen", "edtalk", LIVEPORTRAIT,
+        "gpen", "face_parser", "edtalk", LIVEPORTRAIT,
         "fan685",
     )
 
@@ -82,7 +94,7 @@ object ModelPaths {
 
     /**
      * Resolves the tier whose files exist on disk, else the user's selected guidance tier
-     * (so Settings shows the exact `<model>_<tier>.bin` filenames to fetch).
+     * (so Settings shows the exact filenames to fetch).
      */
     fun tier(context: Context): String {
         val forced = forcedBackend(context)
@@ -106,9 +118,11 @@ object ModelPaths {
 
     fun tierChain(context: Context): List<String> = listOf(tier(context))
 
-    fun backend(context: Context): String = MLKIT_TIER
+    fun backend(context: Context): String =
+        if (OnnxVisionEngine.hasAnyNeuralModel()) ONNX_TIER else MLKIT_TIER
 
     fun apply(context: Context) {
+        OnnxVisionEngine.setModelDir(dir(context))
         NativePipe.ensureLoaded()
     }
 
@@ -116,6 +130,7 @@ object ModelPaths {
      * Expected filename(s) for [model] under [tier].
      */
     fun filesFor(tier: String, model: String): List<String> = when {
+        tier == ONNX_TIER -> ONNX_FILES[model]?.let { listOf(it) } ?: emptyList()
         tier == NCNN_TIER -> {
             val stem = NCNN_STEMS[model]
             if (stem == null) emptyList() else listOf("$stem.ncnn.param", "$stem.ncnn.bin")

@@ -622,20 +622,20 @@ Turning it off runs your own Swap settings instead. This is experimental: the en
     <!-- ==================================== model upload & self-fetch guidance -->
     <string name="set_upload">Upload</string>
     <string name="set_replace">Replace</string>
-    <string name="set_upload_bulk">Upload .bin files</string>
+    <string name="set_upload_bulk">Upload model files</string>
     <string name="set_upload_multi_slot">Upload files</string>
-    <string name="set_models_guide_title">Fetch &amp; upload model files</string>
-    <string name="set_models_guide_body">Fetch the files listed below yourself and upload them here from your device storage. No checksum or hash verification is enforced, and if any files are missing you can still continue using Swap, Live, and the API via the built-in on-device pipeline.</string>
+    <string name="set_models_guide_title">Fetch &amp; upload neural models</string>
+    <string name="set_models_guide_body">Download or upload .onnx neural models (HyperSwap, ArcFace, GPEN, BiSeNet) for full neural synthesis, or use the built-in offline 468-point 3D Face Mesh, Neural Selfie Segmentation, and Laplacian Pyramid engine with zero downloads.</string>
     <string name="set_models_tier_picker">Target format / tier</string>
-    <string name="set_models_tier_hint">Choose your hardware tier to see the exact .bin (or .ncnn.param/.ncnn.bin) filenames to fetch for that runtime.</string>
+    <string name="set_models_tier_hint">Choose onnx for runnable on-device neural networks (.onnx), or QNN/NCNN tiers to store those package files.</string>
     <string name="set_models_dir_label">Storage folder</string>
-    <string name="set_models_missing_to_fetch">%1$d file(s) not on disk — service remains ready</string>
+    <string name="set_models_missing_to_fetch">%1$d file(s) not on disk — offline 3D mesh + segmentation ready</string>
     <string name="set_models_all_present">All listed files are on disk</string>
     <string name="set_models_extra_title">Other uploaded files</string>
     <string name="set_models_extra_note">Files uploaded with custom names in the models folder.</string>
     <string name="set_models_expected_files">Fetch: %1$s</string>
     <string name="set_models_ready_status">On disk</string>
-    <string name="set_models_missing_status">Not on disk (fetch or download if needed)</string>
+    <string name="set_models_missing_status">Not on disk (download or upload if desired)</string>
     <string name="set_download_missing">Download missing</string>
     <string name="set_source_hf">Hugging Face</string>
     <string name="set_source_mirror">hf-mirror.com</string>
@@ -645,6 +645,9 @@ Turning it off runs your own Swap settings instead. This is experimental: the en
     <string name="toast_upload_done">Uploaded %1$s</string>
     <string name="toast_upload_bulk_done">Uploaded %1$d file(s)</string>
     <string name="toast_upload_failed">Upload failed: %1$s</string>
-    <string name="set_runtime_mlkit">On-device ML Kit (always ready)</string>
-    <string name="set_mlkit_note">Face detection, landmarks, and blending run on-device out of the box even when external .bin files are not uploaded.</string>
+    <string name="model_face_parser">Face parser (occlusion &amp; hair)</string>
+    <string name="set_models_onnx">ONNX Neural models (on-device)</string>
+    <string name="set_runtime_onnx">ONNX Neural + 3D Mesh + Laplacian</string>
+    <string name="set_runtime_mlkit">Offline 468pt 3D Mesh + SelfieSeg + Laplacian</string>
+    <string name="set_mlkit_note">Runs 100% offline using bundled 468-point 3D Face Mesh, Neural Selfie Segmentation, and 4-level Laplacian Pyramid blending, and automatically upgrades to ONNX neural inference (HyperSwap/InSwapper, GPEN, BiSeNet) when .onnx models are on disk.</string>
 </resources>

@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity() {
             Triple("hyperswap_1b", "${getString(R.string.model_swapper)} (1b)", false),
             Triple("hyperswap_1c", "${getString(R.string.model_swapper)} (1c)", false),
             Triple("gpen", getString(R.string.model_enhancer), false),
+            Triple("face_parser", getString(R.string.model_face_parser), false),
             Triple("edtalk", getString(R.string.model_lip_syncer_256), false),
             Triple(ModelPaths.LIVEPORTRAIT, getString(R.string.model_face_editor), false),
             Triple("fan685", getString(R.string.model_landmark_refiner), false),
@@ -162,7 +163,7 @@ class MainActivity : ComponentActivity() {
                 if (files.isEmpty()) return@mapNotNull null
                 val diskFiles = files.map { File(dir, it) }
                 val present = diskFiles.all { it.canRead() && it.length() > 0L }
-                if (model == "inswapper" && !present) return@mapNotNull null
+                if (model == "inswapper" && !present && tier != ModelPaths.ONNX_TIER) return@mapNotNull null
                 val bytes = diskFiles.sumOf { if (it.isFile) it.length() else 0L }
                 ModelRow(
                     label = label,
@@ -175,10 +176,10 @@ class MainActivity : ComponentActivity() {
             }
             val presentCount = rows.count { it.present }
             val totalBytes = rows.filter { it.present }.sumOf { it.bytes }
-            val title = if (tier == ModelPaths.NCNN_TIER) {
-                getString(R.string.set_models_gpu)
-            } else {
-                getString(R.string.set_models_npu, tier)
+            val title = when (tier) {
+                ModelPaths.ONNX_TIER -> getString(R.string.set_models_onnx)
+                ModelPaths.NCNN_TIER -> getString(R.string.set_models_gpu)
+                else -> getString(R.string.set_models_npu, tier)
             }
             val summary = getString(
                 R.string.set_models_summary,
