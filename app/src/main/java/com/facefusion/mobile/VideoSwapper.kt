@@ -231,221 +231,232 @@ class VideoSwapper(
         val muxer = MediaMuxer(outputPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         var muxAudio = -1
         var muxing = false
-        val copyStartUs = if (voicePath != null) voiceTrimStartUs else trimStartUs
-        val copyEndUs = if (voicePath != null) {
-            minOf(voiceTrimEndUs, voiceTrimStartUs + spanUs)
-        } else {
-            trimEndUs
-        }
-        var aacPackets: List<AacPacket>? = null
-        val addTracks: (MediaFormat) -> Int = { fmt ->
-            val v = muxer.addTrack(fmt)
-            if (audioTrack >= 0) {
-                val af = audioExtractor.getTrackFormat(audioTrack)
-                val amime = af.getString(MediaFormat.KEY_MIME) ?: "?"
-                muxAudio = runCatching { muxer.addTrack(af) }.getOrElse {
-                    val t = runCatching {
-                        transcodeToAac(voicePath ?: inputPath, copyStartUs, copyEndUs)
-                    }.getOrNull()
-                    if (t == null) {
-                        onLog("audio: MP4 will not carry $amime and it would not transcode, writing video only")
-                        -1
-                    } else {
-                        runCatching { muxer.addTrack(t.first) }.getOrElse {
-                            onLog("audio: $amime transcoded but the AAC track was refused too, writing video only")
+        var muxerStarted = false
+        try {
+            val copyStartUs = if (voicePath != null) voiceTrimStartUs else trimStartUs
+            val copyEndUs = if (voicePath != null) {
+                minOf(voiceTrimEndUs, voiceTrimStartUs + spanUs)
+            } else {
+                trimEndUs
+            }
+            var aacPackets: List<AacPacket>? = null
+            val addTracks: (MediaFormat) -> Int = { fmt ->
+                val v = muxer.addTrack(fmt)
+                if (audioTrack >= 0) {
+                    val af = audioExtractor.getTrackFormat(audioTrack)
+                    val amime = af.getString(MediaFormat.KEY_MIME) ?: "?"
+                    muxAudio = runCatching { muxer.addTrack(af) }.getOrElse {
+                        val t = runCatching {
+                            transcodeToAac(voicePath ?: inputPath, copyStartUs, copyEndUs)
+                        }.getOrNull()
+                        if (t == null) {
+                            onLog("audio: MP4 will not carry $amime and it would not transcode, writing video only")
                             -1
-                        }.also { ix ->
-                            if (ix >= 0) {
-                                aacPackets = t.second
-                                onLog("audio: MP4 will not carry $amime -- transcoded to AAC")
-                            }
-                        }
-                    }
-                }
-            }
-            muxer.start()
-            v
-        }
-
-        val info = MediaCodec.BufferInfo()
-        var sawInputEOS = false
-        var sawDecodeEOS = false
-        var swapped = 0
-        NativePipe.resetStats()
-        var cancelled = false
-        var lastSlot = -1L
-
-        while (!sawDecodeEOS) {
-            if (isCancelled()) {
-                onLog("cancelled after $swapped frames -- keeping them")
-                cancelled = true
-                signalEncoderEOS(encoder)
-                sawInputEOS = true
-                sawDecodeEOS = true
-                break
-            }
-            if (!sawInputEOS) {
-                val inIx = decoder.dequeueInputBuffer(10_000)
-                if (inIx >= 0) {
-                    val n = extractor.readSampleData(decoder.getInputBuffer(inIx)!!, 0)
-                    val pts = extractor.sampleTime
-                    if (n < 0 || pts > trimEndUs) {
-                        decoder.queueInputBuffer(
-                            inIx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM
-                        )
-                        sawInputEOS = true
-                    } else {
-                        decoder.queueInputBuffer(inIx, 0, n, pts, 0)
-                        extractor.advance()
-                    }
-                }
-            }
-            val outIx = decoder.dequeueOutputBuffer(info, 10_000)
-            if (outIx >= 0) {
-                val pts = info.presentationTimeUs
-                var inRange = info.size > 0 && pts >= trimStartUs && pts <= trimEndUs
-                if (inRange && fps != inFps) {
-                    val slot = ((pts - trimStartUs) * fps) / 1_000_000L
-                    if (slot <= lastSlot) inRange = false else lastSlot = slot
-                }
-                if (inRange) {
-                    val image = decoder.getOutputImage(outIx)
-                    if (image != null) {
-                        val decoded = imageToBgr(image, width, height)
-                        image.close()
-                        val upright = if (rotation == 0) decoded
-                        else NativePipe.rotateBgr(decoded, width, height, rotation)
-                        val bgr = if (!capped) {
-                            upright
                         } else {
-                            NativePipe.resizeBgr(upright, uprightW, uprightH, outW, outH)
-                                ?: error("resize to ${outW}x$outH failed")
-                        }
-                        val faces = NativePipe.processFrameAt(
-                            bgr, outW, outH, if (syncing) swapped else -1
-                        )
-                        if (faces < 0) error("pipeline: ${NativePipe.lastError()}")
-                        onFrame(bgr, outW, outH)
-                        feedEncoder(
-                            encoder,
-                            cropBgr(bgr, outW, outH, encW, encH),
-                            encW,
-                            encH,
-                            pts - trimStartUs
-                        )
-                        swapped++
-                        onProgress(swapped, expected)
-                    }
-                }
-                val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                decoder.releaseOutputBuffer(outIx, false)
-                if (eos) {
-                    sawDecodeEOS = true
-                    signalEncoderEOS(encoder)
-                }
-            }
-            muxing = drainEncoder(encoder, muxer, muxing, addTracks = addTracks)
-        }
-        var flushed = false
-        while (!flushed) {
-            muxing = drainEncoder(encoder, muxer, muxing, addTracks = addTracks) { flushed = true }
-        }
-
-        if (!muxing) {
-            decoder.stop()
-            decoder.release()
-            encoder.stop()
-            encoder.release()
-            extractor.release()
-            if (audioExtractor !== extractor) audioExtractor.release()
-            muxer.release()
-            File(outputPath).delete()
-            error(if (cancelled) "cancelled before any frame was written" else "no frames encoded")
-        }
-
-        val pending = aacPackets
-        if (audioTrack >= 0 && muxAudio >= 0 && pending != null) {
-            runCatching {
-                val ai = MediaCodec.BufferInfo()
-                for (p in pending) {
-                    ai.offset = 0
-                    ai.size = p.bytes.size
-                    ai.presentationTimeUs = p.ptsUs
-                    ai.flags = MediaCodec.BUFFER_FLAG_KEY_FRAME
-                    muxer.writeSampleData(muxAudio, ByteBuffer.wrap(p.bytes), ai)
-                }
-                onLog(
-                    "audio: ${pending.size} AAC packets written" +
-                        (if (voicePath != null) " (from the voice track)" else "")
-                )
-            }.onFailure {
-                onLog("audio: writing the transcode failed (${it.javaClass.simpleName}), video kept")
-            }
-        } else if (audioTrack >= 0 && muxAudio >= 0) {
-            runCatching {
-                val ae = MediaExtractor().apply {
-                    setDataSource(voicePath ?: inputPath)
-                    selectTrack(audioTrack)
-                }
-                try {
-                    if (copyStartUs > 0) {
-                        ae.seekTo(copyStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-                    }
-                    val buf = ByteBuffer.allocate(512 * 1024)
-                    val ai = MediaCodec.BufferInfo()
-                    var copied = 0
-                    while (true) {
-                        val n = ae.readSampleData(buf, 0)
-                        val pts = ae.sampleTime
-                        if (n < 0 || pts > copyEndUs) break
-                        if (pts >= copyStartUs) {
-                            ai.offset = 0
-                            ai.size = n
-                            ai.presentationTimeUs = pts - copyStartUs
-                            ai.flags = if (ae.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) {
-                                MediaCodec.BUFFER_FLAG_KEY_FRAME
-                            } else {
-                                0
+                            runCatching { muxer.addTrack(t.first) }.getOrElse {
+                                onLog("audio: $amime transcoded but the AAC track was refused too, writing video only")
+                                -1
+                            }.also { ix ->
+                                if (ix >= 0) {
+                                    aacPackets = t.second
+                                    onLog("audio: MP4 will not carry $amime -- transcoded to AAC")
+                                }
                             }
-                            muxer.writeSampleData(muxAudio, buf, ai)
-                            copied++
                         }
-                        ae.advance()
+                    }
+                }
+                muxer.start()
+                muxerStarted = true
+                v
+            }
+
+            val info = MediaCodec.BufferInfo()
+            var sawInputEOS = false
+            var sawDecodeEOS = false
+            var swapped = 0
+            NativePipe.resetStats()
+            var cancelled = false
+            var lastSlot = -1L
+
+            while (!sawDecodeEOS) {
+                if (isCancelled()) {
+                    onLog("cancelled after $swapped frames -- keeping them")
+                    cancelled = true
+                    signalEncoderEOS(encoder)
+                    sawInputEOS = true
+                    sawDecodeEOS = true
+                    break
+                }
+                if (!sawInputEOS) {
+                    val inIx = decoder.dequeueInputBuffer(10_000)
+                    if (inIx >= 0) {
+                        val inBuf = decoder.getInputBuffer(inIx)
+                        if (inBuf == null) {
+                            decoder.queueInputBuffer(
+                                inIx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                            )
+                            sawInputEOS = true
+                        } else {
+                            val n = extractor.readSampleData(inBuf, 0)
+                            val pts = extractor.sampleTime
+                            if (n < 0 || pts > trimEndUs) {
+                                decoder.queueInputBuffer(
+                                    inIx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                                )
+                                sawInputEOS = true
+                            } else {
+                                decoder.queueInputBuffer(inIx, 0, n, pts, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+                }
+                val outIx = decoder.dequeueOutputBuffer(info, 10_000)
+                if (outIx >= 0) {
+                    val pts = info.presentationTimeUs
+                    var inRange = info.size > 0 && pts >= trimStartUs && pts <= trimEndUs
+                    if (inRange && fps != inFps) {
+                        val slot = ((pts - trimStartUs) * fps) / 1_000_000L
+                        if (slot <= lastSlot) inRange = false else lastSlot = slot
+                    }
+                    if (inRange) {
+                        val image = runCatching { decoder.getOutputImage(outIx) }.getOrNull()
+                        if (image != null) {
+                            val decoded = try {
+                                imageToBgr(image, width, height)
+                            } finally {
+                                image.close()
+                            }
+                            val upright = if (rotation == 0) decoded
+                            else NativePipe.rotateBgr(decoded, width, height, rotation)
+                            val bgr = if (!capped) {
+                                upright
+                            } else {
+                                NativePipe.resizeBgr(upright, uprightW, uprightH, outW, outH)
+                                    ?: error("resize to ${outW}x$outH failed")
+                            }
+                            val faces = NativePipe.processFrameAt(
+                                bgr, outW, outH, if (syncing) swapped else -1
+                            )
+                            if (faces < 0) error("pipeline: ${NativePipe.lastError()}")
+                            onFrame(bgr, outW, outH)
+                            feedEncoder(
+                                encoder,
+                                cropBgr(bgr, outW, outH, encW, encH),
+                                encW,
+                                encH,
+                                pts - trimStartUs
+                            )
+                            swapped++
+                            onProgress(swapped, expected)
+                        }
+                    }
+                    val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    decoder.releaseOutputBuffer(outIx, false)
+                    if (eos) {
+                        sawDecodeEOS = true
+                        signalEncoderEOS(encoder)
+                    }
+                }
+                muxing = drainEncoder(encoder, muxer, muxing, addTracks = addTracks)
+            }
+            var flushed = false
+            var flushIters = 0
+            while (!flushed && flushIters < 200) {
+                flushIters++
+                muxing = drainEncoder(encoder, muxer, muxing, addTracks = addTracks) { flushed = true }
+            }
+
+            if (!muxing) {
+                File(outputPath).delete()
+                error(if (cancelled) "cancelled before any frame was written" else "no frames encoded")
+            }
+
+            val pending = aacPackets
+            if (audioTrack >= 0 && muxAudio >= 0 && pending != null) {
+                runCatching {
+                    val ai = MediaCodec.BufferInfo()
+                    for (p in pending) {
+                        ai.offset = 0
+                        ai.size = p.bytes.size
+                        ai.presentationTimeUs = p.ptsUs
+                        ai.flags = MediaCodec.BUFFER_FLAG_KEY_FRAME
+                        muxer.writeSampleData(muxAudio, ByteBuffer.wrap(p.bytes), ai)
                     }
                     onLog(
-                        "audio: $copied packets copied" +
+                        "audio: ${pending.size} AAC packets written" +
                             (if (voicePath != null) " (from the voice track)" else "")
                     )
-                } finally {
-                    ae.release()
+                }.onFailure {
+                    onLog("audio: writing the transcode failed (${it.javaClass.simpleName}), video kept")
                 }
-            }.onFailure {
-                onLog("audio: copy-through failed (${it.javaClass.simpleName}), video kept")
+            } else if (audioTrack >= 0 && muxAudio >= 0) {
+                runCatching {
+                    val ae = MediaExtractor().apply {
+                        setDataSource(voicePath ?: inputPath)
+                        selectTrack(audioTrack)
+                    }
+                    try {
+                        if (copyStartUs > 0) {
+                            ae.seekTo(copyStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                        }
+                        val buf = ByteBuffer.allocate(512 * 1024)
+                        val ai = MediaCodec.BufferInfo()
+                        var copied = 0
+                        while (true) {
+                            val n = ae.readSampleData(buf, 0)
+                            val pts = ae.sampleTime
+                            if (n < 0 || pts > copyEndUs) break
+                            if (pts >= copyStartUs) {
+                                ai.offset = 0
+                                ai.size = n
+                                ai.presentationTimeUs = pts - copyStartUs
+                                ai.flags = if (ae.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) {
+                                    MediaCodec.BUFFER_FLAG_KEY_FRAME
+                                } else {
+                                    0
+                                }
+                                muxer.writeSampleData(muxAudio, buf, ai)
+                                copied++
+                            }
+                            ae.advance()
+                        }
+                        onLog(
+                            "audio: $copied packets copied" +
+                                (if (voicePath != null) " (from the voice track)" else "")
+                        )
+                    } finally {
+                        ae.release()
+                    }
+                }.onFailure {
+                    onLog("audio: copy-through failed (${it.javaClass.simpleName}), video kept")
+                }
             }
-        }
 
-        decoder.stop()
-        decoder.release()
-        encoder.stop()
-        encoder.release()
-        muxer.stop()
-        muxer.release()
-        extractor.release()
-        if (audioExtractor !== extractor) audioExtractor.release()
-        NativePipe.setTrackPeriod(0)
-        onLog(
-            (if (cancelled) "partial: " else "") +
-                "wrote ${File(outputPath).length() / 1024} KB, $swapped frames"
-        )
-        val elapsedMs = System.currentTimeMillis() - runStartMs
-        if (swapped > 0 && elapsedMs > 0) {
             onLog(
-                "%.1f fps  (%.1f ms/frame, %d frames in %.1fs)"
-                    .format(swapped * 1000.0 / elapsedMs, elapsedMs.toDouble() / swapped, swapped, elapsedMs / 1000.0)
+                (if (cancelled) "partial: " else "") +
+                    "wrote ${File(outputPath).length() / 1024} KB, $swapped frames"
             )
+            val elapsedMs = System.currentTimeMillis() - runStartMs
+            if (swapped > 0 && elapsedMs > 0) {
+                onLog(
+                    "%.1f fps  (%.1f ms/frame, %d frames in %.1fs)"
+                        .format(swapped * 1000.0 / elapsedMs, elapsedMs.toDouble() / swapped, swapped, elapsedMs / 1000.0)
+                )
+            }
+            NativePipe.stageMillis().takeIf { it.isNotEmpty() }?.let(onLog)
+            outputPath
+        } finally {
+            runCatching { decoder.stop() }
+            runCatching { decoder.release() }
+            runCatching { encoder.stop() }
+            runCatching { encoder.release() }
+            if (muxerStarted) runCatching { muxer.stop() }
+            runCatching { muxer.release() }
+            runCatching { extractor.release() }
+            if (audioExtractor !== extractor) runCatching { audioExtractor.release() }
+            NativePipe.setTrackPeriod(0)
         }
-        NativePipe.stageMillis().takeIf { it.isNotEmpty() }?.let(onLog)
-        outputPath
     }
 
     internal class AacPacket(val bytes: ByteArray, val ptsUs: Long)

@@ -62,6 +62,7 @@ data class PreviewUi(
     val warm: Boolean = false,
     val busy: Boolean = false,
     val note: String? = null,
+    val detectionNotice: String? = null,
     val faceBoxes: FloatArray? = null,
     val lipReferenceBoxes: List<FloatArray> = emptyList(),
 )
@@ -853,6 +854,21 @@ fun SwapScreen(
                 }
             } else {
                 panes(Modifier)
+            }
+
+            if (!preview.detectionNotice.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.testTag("swap_detection_notice"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.swap_detection_notice, preview.detectionNotice),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
             }
 
             if (durationMs > 0) {

@@ -195,7 +195,12 @@
     <string name="opt_fast_video">Fast video</string>
     <string name="opt_fast_video_hint">Frames between face detections. The face is tracked in between instead of found again, which is faster but slightly less exact when the head moves quickly. Applies to video runs only; the preview always finds the face.</string>
     <string name="opt_fast_video_off">Off</string>
-    <string name="opt_detector_note">detector size is fixed at 640 and the swapper at 256; both are compiled into the NPU binaries</string>
+    <string name="opt_sideways_detection">Sideways face detection</string>
+    <string name="opt_sideways_detection_hint">Also checks rotated orientations (90°, 270°, 180°) so tilted or sideways photos are detected</string>
+    <string name="opt_bw_detection">Black &amp; white photo support</string>
+    <string name="opt_bw_detection_hint">Normalizes contrast on grayscale photos for detection and keeps swapped faces black &amp; white</string>
+    <string name="opt_detector_note">uses accurate multi-scale detection with optional sideways rotation and black &amp; white contrast recovery</string>
+    <string name="swap_detection_notice">Detected: %1$s</string>
 
     <string name="opt_face_enhancer">Face Enhancer</string>
     <!-- %1$s is the blend amount -->

@@ -15,21 +15,26 @@ internal fun queueBgrFrame(
     ptsUs: Long,
     onLog: (String) -> Unit = {},
 ) {
-    val cap = runCatching { enc.getInputBuffer(ix)?.capacity() ?: 0 }.getOrDefault(0)
     val img = runCatching { enc.getInputImage(ix) }.getOrNull()
     if (img != null) {
-        val p = img.planes
-        val ok = NativePipe.bgrToImagePlanes(
-            bgr, w, h,
-            p[0].buffer, p[0].rowStride, p[0].pixelStride,
-            p[1].buffer, p[1].rowStride, p[1].pixelStride,
-            p[2].buffer, p[2].rowStride, p[2].pixelStride,
-        )
-        img.close()
+        val ok = try {
+            val p = img.planes
+            if (p.size >= 3) {
+                NativePipe.bgrToImagePlanes(
+                    bgr, w, h,
+                    p[0].buffer, p[0].rowStride, p[0].pixelStride,
+                    p[1].buffer, p[1].rowStride, p[1].pixelStride,
+                    p[2].buffer, p[2].rowStride, p[2].pixelStride,
+                )
+            } else {
+                false
+            }
+        } finally {
+            img.close()
+        }
         if (ok) {
-            var size = p[0].rowStride.toLong() * (h and 1.inv()) * 3L / 2L
-            if (cap > 0 && size > cap) size = cap.toLong()
-            enc.queueInputBuffer(ix, 0, size.toInt(), ptsUs.coerceAtLeast(0), 0)
+            val packedSize = (w and 1.inv()).toLong() * (h and 1.inv()).toLong() * 3L / 2L
+            enc.queueInputBuffer(ix, 0, packedSize.toInt(), ptsUs.coerceAtLeast(0), 0)
             return
         }
         onLog("encoder planes are not direct buffers -- packing I420 instead")

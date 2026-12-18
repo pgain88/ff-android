@@ -29,6 +29,8 @@ data class SwapOptions(
     val faceEdit: Boolean = false,
     val faceAnimate: Boolean = false,
     val editor: List<Float> = List(EDITOR_COUNT) { 0f },
+    val sidewaysDetection: Boolean = true,
+    val bwDetection: Boolean = true,
 ) {
     val swapsFace: Boolean
         get() = swapEnabled || (!faceEnhance && !lipSync && !faceEdit && !faceAnimate)
@@ -60,6 +62,8 @@ data class SwapOptions(
             .putBoolean("face_edit", faceEdit)
             .putBoolean("face_animate", faceAnimate)
             .putString("editor", editor.joinToString(","))
+            .putBoolean("sideways_det", sidewaysDetection)
+            .putBoolean("bw_det", bwDetection)
             .apply()
     }
 
@@ -122,6 +126,8 @@ data class SwapOptions(
                 faceEdit = p.getBoolean("face_edit", false),
                 faceAnimate = p.getBoolean("face_animate", false),
                 editor = ed,
+                sidewaysDetection = p.getBoolean("sideways_det", true),
+                bwDetection = p.getBoolean("bw_det", true),
             )
         }
     }

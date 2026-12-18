@@ -106,59 +106,111 @@ object OfflineVisionEngine {
         }
     }
 
-    fun detectMeshes(bmp: Bitmap): List<MeshData> {
-        val raw = runCatching {
-            val img = InputImage.fromBitmap(bmp, 0)
-            Tasks.await(getMeshDetector().process(img), 3, TimeUnit.SECONDS)
-        }.getOrElse { emptyList() }
-        if (raw.isEmpty()) return emptyList()
+    fun detectMeshes(bmp: Bitmap, fallbackOrientations: List<Int> = emptyList()): List<MeshData> {
+        val primary = detectMeshesAtRotation(bmp, 0)
+        if (primary.isNotEmpty() || fallbackOrientations.isEmpty()) return primary
+        for (deg in fallbackOrientations) {
+            if (deg == 0) continue
+            val m = detectMeshesAtRotation(bmp, deg)
+            if (m.isNotEmpty()) return m
+        }
+        return emptyList()
+    }
 
-        return raw.mapNotNull { fm ->
-            val pts = fm.allPoints
-            if (pts.size < 468) return@mapNotNull null
-            val xs = FloatArray(pts.size)
-            val ys = FloatArray(pts.size)
-            val zs = FloatArray(pts.size)
-            for (p in pts) {
-                val idx = p.index
-                if (idx in xs.indices) {
-                    xs[idx] = p.position.x
-                    ys[idx] = p.position.y
-                    zs[idx] = p.position.z
-                }
+    fun detectMeshesAtRotation(bmp: Bitmap, rotDeg: Int = 0): List<MeshData> {
+        val maxEdge = 1280
+        val longEdge = max(bmp.width, bmp.height)
+        val scaleToDet = if (longEdge > maxEdge) maxEdge.toFloat() / longEdge else 1f
+        val detW = (bmp.width * scaleToDet).roundToInt().coerceAtLeast(16)
+        val detH = (bmp.height * scaleToDet).roundToInt().coerceAtLeast(16)
+
+        var scaledBmp: Bitmap? = null
+        var rotBmp: Bitmap? = null
+        return try {
+            val baseBmp = if (scaleToDet < 1f) {
+                Bitmap.createScaledBitmap(bmp, detW, detH, true).also { scaledBmp = it }
+            } else {
+                bmp
             }
-            val tris = fm.allTriangles
-            val indices = ShortArray(tris.size * 3)
-            var ti = 0
-            for (tri in tris) {
-                val tp = tri.allPoints
-                if (tp.size == 3) {
-                    val i0 = tp[0].index
-                    val i1 = tp[1].index
-                    val i2 = tp[2].index
-                    if (i0 in xs.indices && i1 in xs.indices && i2 in xs.indices) {
-                        indices[ti++] = i0.toShort()
-                        indices[ti++] = i1.toShort()
-                        indices[ti++] = i2.toShort()
+            val normDeg = ((rotDeg % 360) + 360) % 360
+            val fwdMatrix = Matrix().apply {
+                if (scaleToDet < 1f) postScale(baseBmp.width.toFloat() / bmp.width, baseBmp.height.toFloat() / bmp.height)
+                if (normDeg != 0) postRotate(normDeg.toFloat())
+            }
+            val targetForMlKit = if (normDeg != 0) {
+                val rMat = Matrix().apply { setRotate(normDeg.toFloat()) }
+                Bitmap.createBitmap(baseBmp, 0, 0, baseBmp.width, baseBmp.height, rMat, true).also { rotBmp = it }
+            } else {
+                baseBmp
+            }
+            // Account for translation added by Bitmap.createBitmap(..., rMat, true) so invMatrix maps exact pixels back
+            val mappedRect = RectF(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat())
+            fwdMatrix.mapRect(mappedRect)
+            if (normDeg != 0) {
+                fwdMatrix.postTranslate(-mappedRect.left, -mappedRect.top)
+            }
+            val invMatrix = Matrix()
+            if (!fwdMatrix.invert(invMatrix)) return emptyList()
+
+            val raw = runCatching {
+                val img = InputImage.fromBitmap(targetForMlKit, 0)
+                Tasks.await(getMeshDetector().process(img), 3, TimeUnit.SECONDS)
+            }.getOrElse { emptyList() }
+            if (raw.isEmpty()) return emptyList()
+
+            raw.mapNotNull { fm ->
+                val pts = fm.allPoints
+                if (pts.size < 468) return@mapNotNull null
+                val xs = FloatArray(pts.size)
+                val ys = FloatArray(pts.size)
+                val zs = FloatArray(pts.size)
+                for (p in pts) {
+                    val idx = p.index
+                    if (idx in xs.indices) {
+                        xs[idx] = p.position.x
+                        ys[idx] = p.position.y
+                        zs[idx] = p.position.z
                     }
                 }
+                val tris = fm.allTriangles
+                val indices = ShortArray(tris.size * 3)
+                var ti = 0
+                for (tri in tris) {
+                    val tp = tri.allPoints
+                    if (tp.size == 3) {
+                        val i0 = tp[0].index
+                        val i1 = tp[1].index
+                        val i2 = tp[2].index
+                        if (i0 in xs.indices && i1 in xs.indices && i2 in xs.indices) {
+                            indices[ti++] = i0.toShort()
+                            indices[ti++] = i1.toShort()
+                            indices[ti++] = i2.toShort()
+                        }
+                    }
+                }
+                val finalIndices = if (ti == indices.size) indices else indices.copyOf(ti)
+                if (finalIndices.size < 3) return@mapNotNull null
+
+                val oval = fm.getPoints(FaceMesh.FACE_OVAL)
+                val ox = FloatArray(oval.size) { oval[it].position.x }
+                val oy = FloatArray(oval.size) { oval[it].position.y }
+
+                val rawMesh = MeshData(
+                    box = RectF(fm.boundingBox),
+                    xs = xs,
+                    ys = ys,
+                    zs = zs,
+                    triangles = finalIndices,
+                    ovalXs = ox,
+                    ovalYs = oy,
+                )
+                if (normDeg != 0 || scaleToDet < 1f) transformMesh(rawMesh, invMatrix) else rawMesh
             }
-            val finalIndices = if (ti == indices.size) indices else indices.copyOf(ti)
-            if (finalIndices.size < 3) return@mapNotNull null
-
-            val oval = fm.getPoints(FaceMesh.FACE_OVAL)
-            val ox = FloatArray(oval.size) { oval[it].position.x }
-            val oy = FloatArray(oval.size) { oval[it].position.y }
-
-            MeshData(
-                box = RectF(fm.boundingBox),
-                xs = xs,
-                ys = ys,
-                zs = zs,
-                triangles = finalIndices,
-                ovalXs = ox,
-                ovalYs = oy,
-            )
+        } catch (_: Throwable) {
+            emptyList()
+        } finally {
+            rotBmp?.recycle()
+            scaledBmp?.recycle()
         }
     }
 
@@ -206,26 +258,43 @@ object OfflineVisionEngine {
     }
 
     fun segmentPerson(bmp: Bitmap, stream: Boolean): SegMask? {
-        val mask = runCatching {
-            val img = InputImage.fromBitmap(bmp, 0)
-            Tasks.await(getSegmenter(stream).process(img), 2, TimeUnit.SECONDS)
-        }.getOrNull() ?: return null
+        val maxEdge = 1024
+        val longEdge = max(bmp.width, bmp.height)
+        var scaled: Bitmap? = null
+        return try {
+            val segBmp = if (longEdge > maxEdge) {
+                val s = maxEdge.toFloat() / longEdge
+                val sw = (bmp.width * s).roundToInt().coerceAtLeast(16)
+                val sh = (bmp.height * s).roundToInt().coerceAtLeast(16)
+                Bitmap.createScaledBitmap(bmp, sw, sh, true).also { scaled = it }
+            } else {
+                bmp
+            }
+            val mask = runCatching {
+                val img = InputImage.fromBitmap(segBmp, 0)
+                Tasks.await(getSegmenter(stream).process(img), 2, TimeUnit.SECONDS)
+            }.getOrNull() ?: return null
 
-        val w = mask.width
-        val h = mask.height
-        if (w <= 0 || h <= 0) return null
-        val buf = mask.buffer.duplicate().order(ByteOrder.nativeOrder())
-        buf.rewind()
-        val total = w * h
-        val arr = FloatArray(total)
-        val fb = buf.asFloatBuffer()
-        if (fb.remaining() >= total) {
-            fb.get(arr)
-        } else {
-            val avail = min(fb.remaining(), total)
-            for (i in 0 until avail) arr[i] = fb.get()
+            val w = mask.width
+            val h = mask.height
+            if (w <= 0 || h <= 0) return null
+            val buf = mask.buffer.duplicate().order(ByteOrder.nativeOrder())
+            buf.rewind()
+            val total = w * h
+            val arr = FloatArray(total)
+            val fb = buf.asFloatBuffer()
+            if (fb.remaining() >= total) {
+                fb.get(arr)
+            } else {
+                val avail = min(fb.remaining(), total)
+                for (i in 0 until avail) arr[i] = fb.get()
+            }
+            SegMask(w, h, arr)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            scaled?.recycle()
         }
-        return SegMask(w, h, arr)
     }
 
     /**

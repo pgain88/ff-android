@@ -13,7 +13,12 @@ class PreviewEngine {
 
     data class SourceSlot(val tag: Any, val bgr: ByteArray, val width: Int, val height: Int)
 
-    data class Swapped(val bitmap: Bitmap?, val faces: Int, val error: String? = null)
+    data class Swapped(
+        val bitmap: Bitmap?,
+        val faces: Int,
+        val error: String? = null,
+        val detectionNotice: String? = null,
+    )
 
     private var mmr: MediaMetadataRetriever? = null
     private val mmrLock = Any()
@@ -165,50 +170,55 @@ class PreviewEngine {
         activeSource: Int = 0,
         assignEnabled: Boolean = false,
     ): String? = withContext(Dispatchers.Default) {
-        if (slots.isEmpty() && opts.swapsFace) return@withContext "No source image"
-        val tags = slots.map { it.tag }
-        val reload = loadedSwapper != opts.swapper
-        if (reload) {
-            invalidate()
-            if (!NativePipe.init(libDir, libDir, modelDir, opts)) {
-                return@withContext "Could not load the pipeline: " + NativePipe.lastError()
-            }
-            loadedSwapper = opts.swapper
-            loadedOpts = opts
-            NativePipe.setSwapEnabled(opts.swapsFace)
-        } else {
-            applyOptions(opts)
-            if (appliedSlots == tags) {
-                if (slots.isNotEmpty()) {
-                    NativePipe.setActiveSource(activeSource.coerceIn(0, slots.lastIndex))
+        try {
+            if (slots.isEmpty() && opts.swapsFace) return@withContext "No source image"
+            val tags = slots.map { it.tag }
+            val reload = loadedSwapper != opts.swapper
+            if (reload) {
+                invalidate()
+                if (!NativePipe.init(libDir, libDir, modelDir, opts)) {
+                    return@withContext "Could not load the pipeline: " + NativePipe.lastError()
                 }
-                NativePipe.setFaceAssignEnabled(assignEnabled)
+                loadedSwapper = opts.swapper
+                loadedOpts = opts
+                NativePipe.setSwapEnabled(opts.swapsFace)
+            } else {
+                applyOptions(opts)
+                if (appliedSlots == tags) {
+                    if (slots.isNotEmpty()) {
+                        NativePipe.setActiveSource(activeSource.coerceIn(0, slots.lastIndex))
+                    }
+                    NativePipe.setFaceAssignEnabled(assignEnabled)
+                    return@withContext null
+                }
+            }
+
+            appliedSlots = emptyList()
+
+            if (slots.isEmpty()) {
+                appliedSlots = tags
+                NativePipe.setFaceAssignEnabled(false)
                 return@withContext null
             }
-        }
-
-        appliedSlots = emptyList()
-
-        if (slots.isEmpty()) {
-            appliedSlots = tags
-            NativePipe.setFaceAssignEnabled(false)
-            return@withContext null
-        }
-        if (!NativePipe.setSource(slots[0].bgr, slots[0].width, slots[0].height)) {
-            invalidate()
-            return@withContext "No face found in the source image"
-        }
-        for ((i, slot) in slots.withIndex()) {
-            if (i == 0) continue
-            if (NativePipe.addSource(slot.bgr, slot.width, slot.height) < 0) {
+            if (!NativePipe.setSource(slots[0].bgr, slots[0].width, slots[0].height)) {
                 invalidate()
-                return@withContext "No face found in source image ${i + 1}"
+                return@withContext "No face found in the source image"
             }
+            for ((i, slot) in slots.withIndex()) {
+                if (i == 0) continue
+                if (NativePipe.addSource(slot.bgr, slot.width, slot.height) < 0) {
+                    invalidate()
+                    return@withContext "No face found in source image ${i + 1}"
+                }
+            }
+            appliedSlots = tags
+            NativePipe.setActiveSource(activeSource.coerceIn(0, slots.lastIndex))
+            NativePipe.setFaceAssignEnabled(assignEnabled)
+            null
+        } catch (t: Throwable) {
+            invalidate()
+            t.message ?: "Pipeline initialization failed"
         }
-        appliedSlots = tags
-        NativePipe.setActiveSource(activeSource.coerceIn(0, slots.lastIndex))
-        NativePipe.setFaceAssignEnabled(assignEnabled)
-        null
     }
 
     suspend fun swap(
@@ -221,28 +231,33 @@ class PreviewEngine {
         }
         runCatching {
             val soft = frame.asArgb8888() ?: return@runCatching Swapped(null, 0, "Bitmap conversion failed")
-            val w = soft.width
-            val h = soft.height
-            val px = IntArray(w * h)
-            soft.getPixels(px, 0, w, 0, 0, w, h)
+            try {
+                val w = soft.width
+                val h = soft.height
+                val px = IntArray(w * h)
+                soft.getPixels(px, 0, w, 0, 0, w, h)
 
-            val bgr = NativePipe.argbToBgr(px, w, h)
-            val frameIndex = if (loadedOpts?.lipSync == true && voicePath != null &&
-                appliedVoice == voicePath
-            ) {
-                (timeMs / 1000.0 * audioFps).roundToInt()
-            } else {
-                -1
-            }
-            val faces = NativePipe.processFrameAt(bgr, w, h, frameIndex)
-            if (faces < 0) return@runCatching Swapped(null, 0, NativePipe.lastError())
-            if (faces == 0) return@runCatching Swapped(null, 0, null)
+                val bgr = NativePipe.argbToBgr(px, w, h)
+                val frameIndex = if (loadedOpts?.lipSync == true && voicePath != null &&
+                    appliedVoice == voicePath
+                ) {
+                    (timeMs / 1000.0 * audioFps).roundToInt()
+                } else {
+                    -1
+                }
+                val faces = NativePipe.processFrameAt(bgr, w, h, frameIndex)
+                val notice = NativePipe.lastDetectionNotice().takeIf { it.isNotBlank() }
+                if (faces < 0) return@runCatching Swapped(null, 0, NativePipe.lastError(), notice)
+                if (faces == 0) return@runCatching Swapped(null, 0, null, notice)
 
-            val out = NativePipe.bgrToArgb(bgr, w, h, w, h)
-            val outBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
-                setPixels(out, 0, w, 0, 0, w, h)
+                val out = NativePipe.bgrToArgb(bgr, w, h, w, h)
+                val outBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                    setPixels(out, 0, w, 0, 0, w, h)
+                }
+                Swapped(outBmp, faces, detectionNotice = notice)
+            } finally {
+                if (soft !== frame) soft.recycle()
             }
-            Swapped(outBmp, faces)
         }.getOrElse { Swapped(null, 0, it.message ?: "preview failed") }
     }
 

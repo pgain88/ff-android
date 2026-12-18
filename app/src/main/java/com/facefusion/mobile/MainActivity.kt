@@ -371,12 +371,16 @@ class MainActivity : ComponentActivity() {
         var pendingActionAfterMic by remember { mutableStateOf<(() -> Unit)?>(null) }
 
         fun appendLog(line: String) {
-            runLog = (runLog + line + "\n").takeLast(6000)
+            runOnUiThread {
+                runLog = (runLog + line + "\n").takeLast(6000)
+            }
         }
 
         fun setStatusMsg(msg: String, isError: Boolean = false) {
-            status = msg
-            statusIsError = isError
+            runOnUiThread {
+                status = msg
+                statusIsError = isError
+            }
         }
 
         fun shareBugReport() {
@@ -425,33 +429,37 @@ class MainActivity : ComponentActivity() {
             if (frame == null) return
             scope.launch(Dispatchers.Default) {
                 val soft = frame.asArgb8888() ?: return@launch
-                val w = soft.width
-                val h = soft.height
-                val px = IntArray(w * h)
-                soft.getPixels(px, 0, w, 0, 0, w, h)
-                val bgr = NativePipe.argbToBgr(px, w, h)
-                val boxes = NativePipe.detectFaces(bgr, w, h)
-                val thumbs = mutableListOf<Bitmap>()
-                val embs = mutableListOf<FloatArray>()
-                val n = boxes.size / 5
-                for (i in 0 until n) {
-                    val o = i * 5
-                    val boxList = listOf(boxes[o], boxes[o + 1], boxes[o + 2], boxes[o + 3])
-                    val thumb = MediaHelpers.cropPersonThumb(soft, boxList) ?: continue
-                    val cx = (boxes[o] + boxes[o + 2]) * 0.5f
-                    val cy = (boxes[o + 1] + boxes[o + 3]) * 0.5f
-                    val emb = NativePipe.assignFaceAt(bgr, w, h, cx, cy, activeSource, false)
-                    thumbs += thumb
-                    embs += emb
-                }
-                withContext(Dispatchers.Main) {
-                    personThumbs.clear()
-                    personThumbs.addAll(thumbs)
-                    personEmbeddings.clear()
-                    personEmbeddings.addAll(embs)
-                    if (!assignMode) {
-                        NativePipe.clearFaceSourceAssignments()
+                try {
+                    val w = soft.width
+                    val h = soft.height
+                    val px = IntArray(w * h)
+                    soft.getPixels(px, 0, w, 0, 0, w, h)
+                    val bgr = NativePipe.argbToBgr(px, w, h)
+                    val boxes = NativePipe.detectFaces(bgr, w, h)
+                    val thumbs = mutableListOf<Bitmap>()
+                    val embs = mutableListOf<FloatArray>()
+                    val n = boxes.size / 5
+                    for (i in 0 until n) {
+                        val o = i * 5
+                        val boxList = listOf(boxes[o], boxes[o + 1], boxes[o + 2], boxes[o + 3])
+                        val thumb = MediaHelpers.cropPersonThumb(soft, boxList) ?: continue
+                        val cx = (boxes[o] + boxes[o + 2]) * 0.5f
+                        val cy = (boxes[o + 1] + boxes[o + 3]) * 0.5f
+                        val emb = NativePipe.assignFaceAt(bgr, w, h, cx, cy, activeSource, false)
+                        thumbs += thumb
+                        embs += emb
                     }
+                    withContext(Dispatchers.Main) {
+                        personThumbs.clear()
+                        personThumbs.addAll(thumbs)
+                        personEmbeddings.clear()
+                        personEmbeddings.addAll(embs)
+                        if (!assignMode) {
+                            NativePipe.clearFaceSourceAssignments()
+                        }
+                    }
+                } finally {
+                    if (soft !== frame) soft.recycle()
                 }
             }
         }
@@ -474,7 +482,13 @@ class MainActivity : ComponentActivity() {
                     return@launch
                 }
                 val timeLabel = if (imageTarget) "" else MediaHelpers.fmtMs(tMs)
-                previewUi = previewUi.copy(original = orig, timeLabel = timeLabel, busy = true, note = null)
+                previewUi = previewUi.copy(
+                    original = orig,
+                    timeLabel = timeLabel,
+                    busy = true,
+                    note = null,
+                    detectionNotice = null,
+                )
                 if (!seekImmediate) {
                     delay(previewIntervalMs())
                 }
@@ -501,6 +515,7 @@ class MainActivity : ComponentActivity() {
                             warm = false,
                             busy = false,
                             note = err,
+                            detectionNotice = NativePipe.lastDetectionNotice().takeIf { it.isNotBlank() },
                         )
                         return@launch
                     }
@@ -516,21 +531,33 @@ class MainActivity : ComponentActivity() {
                     val boxes = withContext(Dispatchers.Default) {
                         val soft = orig.asArgb8888()
                         if (soft != null) {
-                            val px = IntArray(soft.width * soft.height)
-                            soft.getPixels(px, 0, soft.width, 0, 0, soft.width, soft.height)
-                            NativePipe.detectFaces(NativePipe.argbToBgr(px, soft.width, soft.height), soft.width, soft.height)
+                            try {
+                                val px = IntArray(soft.width * soft.height)
+                                soft.getPixels(px, 0, soft.width, 0, 0, soft.width, soft.height)
+                                NativePipe.detectFaces(NativePipe.argbToBgr(px, soft.width, soft.height), soft.width, soft.height)
+                            } finally {
+                                if (soft !== orig) soft.recycle()
+                            }
                         } else FloatArray(0)
                     }
+                    val notice = NativePipe.lastDetectionNotice().takeIf { it.isNotBlank() } ?: res.detectionNotice
                     previewUi = previewUi.copy(
                         swapped = res.bitmap,
                         warm = true,
                         busy = false,
+                        detectionNotice = notice,
                         faceBoxes = if (boxes.isNotEmpty()) boxes else null,
                         note = res.error ?: if (res.faces == 0 && res.bitmap == null) getString(R.string.status_no_face) else null,
                     )
                     if (assignMode && personThumbs.isEmpty()) {
                         refreshAssignPeopleFromFrame(orig)
                     }
+                } catch (t: Throwable) {
+                    previewUi = previewUi.copy(
+                        swapped = null,
+                        busy = false,
+                        note = t.message ?: "Preview failed",
+                    )
                 } finally {
                     PipeGuard.release()
                 }
@@ -542,15 +569,23 @@ class MainActivity : ComponentActivity() {
                 setStatusMsg(getString(R.string.status_reading_source))
                 val loaded = withContext(Dispatchers.IO) {
                     val bmp = MediaHelpers.decodeOriented(ctx.contentResolver, uri) ?: return@withContext null
-                    val soft = bmp.asArgb8888() ?: return@withContext null
-                    val w = soft.width
-                    val h = soft.height
-                    val px = IntArray(w * h)
-                    soft.getPixels(px, 0, w, 0, 0, w, h)
-                    val bgr = NativePipe.argbToBgr(px, w, h)
-                    val tag = System.nanoTime()
-                    val thumb = Bitmap.createScaledBitmap(soft, 160, 160, true)
-                    PreviewEngine.SourceSlot(tag, bgr, w, h) to thumb
+                    val soft = bmp.asArgb8888() ?: run {
+                        bmp.recycle()
+                        return@withContext null
+                    }
+                    try {
+                        val w = soft.width
+                        val h = soft.height
+                        val px = IntArray(w * h)
+                        soft.getPixels(px, 0, w, 0, 0, w, h)
+                        val bgr = NativePipe.argbToBgr(px, w, h)
+                        val tag = System.nanoTime()
+                        val thumb = Bitmap.createScaledBitmap(soft, 160, 160, true)
+                        PreviewEngine.SourceSlot(tag, bgr, w, h) to thumb
+                    } finally {
+                        if (soft !== bmp) soft.recycle()
+                        bmp.recycle()
+                    }
                 }
                 if (loaded == null) {
                     setStatusMsg(getString(R.string.status_cannot_read_source), isError = true)
@@ -1059,35 +1094,47 @@ class MainActivity : ComponentActivity() {
                             var detailMsg: String? = null
                             try {
                                 withContext(Dispatchers.Default) {
-                                    val err = preview.ensureReady(
-                                        libDir = libDir(),
-                                        modelDir = modelDir(),
-                                        opts = effective,
-                                        slots = sourceSlots.toList(),
-                                        activeSource = activeSource,
-                                        assignEnabled = assignMode,
-                                    )
-                                    if (err != null) {
-                                        detailMsg = err
-                                    } else {
-                                        val swapper = VideoSwapper(
-                                            outputFps = if (idx == 0) effective.outputFps else 0,
-                                            outputMaxShortEdge = effective.outputMaxShortEdge,
-                                            trimStartUs = if (idx == 0) (targetTrimStartMs * 1000f).toLong() else 0L,
-                                            trimEndUs = if (idx == 0 && targetTrimEndMs > targetTrimStartMs) (targetTrimEndMs * 1000f).toLong() else Long.MAX_VALUE,
-                                            onProgress = { d, t ->
-                                                val p = if (t > 0) d.toFloat() / t else 0f
-                                                runUi = runUi.copy(preparing = false, progress = p, framesDone = d, framesTotal = t)
-                                            },
-                                            onLog = { appendLog(it) },
-                                            isCancelled = { cancelledFlag.get() || BatchStatus.cancelled },
-                                            trackPeriod = effective.trackPeriod,
-                                            lipSync = effective.lipSync,
-                                            voicePath = voiceFile?.absolutePath,
+                                    try {
+                                        val err = preview.ensureReady(
+                                            libDir = libDir(),
+                                            modelDir = modelDir(),
+                                            opts = effective,
+                                            slots = sourceSlots.toList(),
+                                            activeSource = activeSource,
+                                            assignEnabled = assignMode,
                                         )
-                                        val res = swapper.swap(staged.absolutePath, outFile.absolutePath)
-                                        ok = res.isSuccess
-                                        detailMsg = res.exceptionOrNull()?.message
+                                        if (err != null) {
+                                            detailMsg = err
+                                        } else {
+                                            val detNotice = NativePipe.lastDetectionNotice()
+                                            if (detNotice.isNotBlank()) {
+                                                appendLog(getString(R.string.swap_detection_notice, detNotice))
+                                            }
+                                            val swapper = VideoSwapper(
+                                                outputFps = if (idx == 0) effective.outputFps else 0,
+                                                outputMaxShortEdge = effective.outputMaxShortEdge,
+                                                trimStartUs = if (idx == 0) (targetTrimStartMs * 1000f).toLong() else 0L,
+                                                trimEndUs = if (idx == 0 && targetTrimEndMs > targetTrimStartMs) (targetTrimEndMs * 1000f).toLong() else Long.MAX_VALUE,
+                                                onProgress = { d, t ->
+                                                    val p = if (t > 0) d.toFloat() / t else 0f
+                                                    runOnUiThread {
+                                                        runUi = runUi.copy(preparing = false, progress = p, framesDone = d, framesTotal = t)
+                                                    }
+                                                },
+                                                onLog = { appendLog(it) },
+                                                isCancelled = { cancelledFlag.get() || BatchStatus.cancelled },
+                                                trackPeriod = effective.trackPeriod,
+                                                lipSync = effective.lipSync,
+                                                voicePath = voiceFile?.absolutePath,
+                                            )
+                                            val res = swapper.swap(staged.absolutePath, outFile.absolutePath)
+                                            ok = res.isSuccess
+                                            detailMsg = res.exceptionOrNull()?.message
+                                        }
+                                    } catch (t: Throwable) {
+                                        ok = false
+                                        detailMsg = t.message ?: t.javaClass.simpleName
+                                        appendLog("Batch swap error: $detailMsg")
                                     }
                                 }
                             } finally {
@@ -1146,81 +1193,116 @@ class MainActivity : ComponentActivity() {
                 }
 
                 try {
-                    val result = withContext(Dispatchers.Default) {
-                        val err = preview.ensureReady(
-                            libDir = libDir(),
-                            modelDir = modelDir(),
-                            opts = effective,
-                            slots = sourceSlots.toList(),
-                            activeSource = activeSource,
-                            assignEnabled = assignMode,
-                        )
-                        if (err != null) return@withContext Result.failure<String>(IllegalStateException(err))
+                    val result: Result<String> = withContext(Dispatchers.Default) {
+                        try {
+                            val err = preview.ensureReady(
+                                libDir = libDir(),
+                                modelDir = modelDir(),
+                                opts = effective,
+                                slots = sourceSlots.toList(),
+                                activeSource = activeSource,
+                                assignEnabled = assignMode,
+                            )
+                            if (err != null) return@withContext Result.failure<String>(IllegalStateException(err))
 
-                        val makePortraitVideo = imageTarget && (driverFile != null || (effective.lipSync && voiceFile != null))
-                        if (makePortraitVideo) {
-                            val bmp = targetBitmap ?: error("Missing target bitmap")
-                            val soft = bmp.asArgb8888() ?: error("Bitmap error")
-                            val w = soft.width
-                            val h = soft.height
-                            val px = IntArray(w * h)
-                            soft.getPixels(px, 0, w, 0, 0, w, h)
-                            val bgr = NativePipe.argbToBgr(px, w, h)
-                            if (!NativePipe.setPortrait(bgr, w, h)) {
-                                return@withContext Result.failure(IllegalStateException("Portrait setup failed"))
+                            val srcNotice = NativePipe.lastDetectionNotice()
+                            if (srcNotice.isNotBlank()) {
+                                appendLog(getString(R.string.swap_detection_notice, srcNotice))
                             }
-                            PortraitVideo(
-                                fps = effective.outputFps.takeIf { it > 0 } ?: 25,
-                                lipSync = effective.lipSync,
-                                voicePath = voiceFile?.absolutePath,
-                                voiceTrimStartUs = (voiceTrimStartMs * 1000f).toLong(),
-                                voiceTrimEndUs = if (voiceTrimEndMs > voiceTrimStartMs) (voiceTrimEndMs * 1000f).toLong() else Long.MAX_VALUE,
-                                onProgress = { d, t ->
-                                    val elapsed = (SystemClock.elapsedRealtime() - startedMs) / 1000.0
-                                    runUi = RunUi(
-                                        busy = true,
-                                        preparing = false,
-                                        progress = if (t > 0) d.toFloat() / t else 0f,
-                                        framesDone = d,
-                                        framesTotal = t,
-                                        elapsedS = elapsed,
-                                    )
-                                },
-                                onLog = { appendLog(it) },
-                                isCancelled = { cancelledFlag.get() },
-                            ).run(bgr, w, h, driverFile?.absolutePath, dest.absolutePath)
-                        } else if (imageTarget) {
-                            val bmp = targetBitmap ?: error("Missing target bitmap")
-                            val swappedRes = preview.swap(bmp, 0f, voiceFile?.absolutePath)
-                            val outBmp = swappedRes.bitmap ?: bmp
-                            dest.outputStream().use { s -> outBmp.compress(Bitmap.CompressFormat.PNG, 95, s) }
-                            Result.success(dest.absolutePath)
-                        } else {
-                            VideoSwapper(
-                                outputFps = effective.outputFps,
-                                outputMaxShortEdge = effective.outputMaxShortEdge,
-                                trimStartUs = (targetTrimStartMs * 1000f).toLong(),
-                                trimEndUs = if (targetTrimEndMs > targetTrimStartMs) (targetTrimEndMs * 1000f).toLong() else Long.MAX_VALUE,
-                                onProgress = { d, t ->
-                                    val elapsed = (SystemClock.elapsedRealtime() - startedMs) / 1000.0
-                                    runUi = RunUi(
-                                        busy = true,
-                                        preparing = false,
-                                        progress = if (t > 0) d.toFloat() / t else 0f,
-                                        framesDone = d,
-                                        framesTotal = t,
-                                        elapsedS = elapsed,
-                                    )
-                                },
-                                onLog = { appendLog(it) },
-                                isCancelled = { cancelledFlag.get() },
-                                trackPeriod = effective.trackPeriod,
-                                lipSync = effective.lipSync,
-                                voicePath = voiceFile?.absolutePath,
-                                voiceTrimStartUs = (voiceTrimStartMs * 1000f).toLong(),
-                                voiceTrimEndUs = if (voiceTrimEndMs > voiceTrimStartMs) (voiceTrimEndMs * 1000f).toLong() else Long.MAX_VALUE,
-                            ).swap(inFile.absolutePath, dest.absolutePath)
+
+                            val makePortraitVideo = imageTarget && (driverFile != null || (effective.lipSync && voiceFile != null))
+                            if (makePortraitVideo) {
+                                val bmp = targetBitmap ?: error("Missing target bitmap")
+                                val soft = bmp.asArgb8888() ?: error("Bitmap error")
+                                val (bgr, w, h) = try {
+                                    val w0 = soft.width
+                                    val h0 = soft.height
+                                    val px = IntArray(w0 * h0)
+                                    soft.getPixels(px, 0, w0, 0, 0, w0, h0)
+                                    Triple(NativePipe.argbToBgr(px, w0, h0), w0, h0)
+                                } finally {
+                                    if (soft !== bmp) soft.recycle()
+                                }
+                                if (!NativePipe.setPortrait(bgr, w, h)) {
+                                    return@withContext Result.failure(IllegalStateException("Portrait setup failed"))
+                                }
+                                PortraitVideo(
+                                    fps = effective.outputFps.takeIf { it > 0 } ?: 25,
+                                    lipSync = effective.lipSync,
+                                    voicePath = voiceFile?.absolutePath,
+                                    voiceTrimStartUs = (voiceTrimStartMs * 1000f).toLong(),
+                                    voiceTrimEndUs = if (voiceTrimEndMs > voiceTrimStartMs) (voiceTrimEndMs * 1000f).toLong() else Long.MAX_VALUE,
+                                    onProgress = { d, t ->
+                                        val elapsed = (SystemClock.elapsedRealtime() - startedMs) / 1000.0
+                                        runOnUiThread {
+                                            runUi = RunUi(
+                                                busy = true,
+                                                preparing = false,
+                                                progress = if (t > 0) d.toFloat() / t else 0f,
+                                                framesDone = d,
+                                                framesTotal = t,
+                                                elapsedS = elapsed,
+                                            )
+                                        }
+                                    },
+                                    onLog = { appendLog(it) },
+                                    isCancelled = { cancelledFlag.get() },
+                                ).run(bgr, w, h, driverFile?.absolutePath, dest.absolutePath)
+                            } else if (imageTarget) {
+                                val bmp = targetBitmap ?: error("Missing target bitmap")
+                                val swappedRes = preview.swap(bmp, 0f, voiceFile?.absolutePath)
+                                val detNotice = NativePipe.lastDetectionNotice().takeIf { it.isNotBlank() }
+                                    ?: swappedRes.detectionNotice
+                                if (!detNotice.isNullOrBlank()) {
+                                    appendLog(getString(R.string.swap_detection_notice, detNotice))
+                                }
+                                if (swappedRes.error != null && swappedRes.bitmap == null) {
+                                    return@withContext Result.failure<String>(IllegalStateException(swappedRes.error))
+                                }
+                                val outBmp = swappedRes.bitmap ?: bmp
+                                dest.outputStream().use { s ->
+                                    if (!outBmp.compress(Bitmap.CompressFormat.PNG, 95, s)) {
+                                        error("Failed to save PNG")
+                                    }
+                                }
+                                Result.success(dest.absolutePath)
+                            } else {
+                                VideoSwapper(
+                                    outputFps = effective.outputFps,
+                                    outputMaxShortEdge = effective.outputMaxShortEdge,
+                                    trimStartUs = (targetTrimStartMs * 1000f).toLong(),
+                                    trimEndUs = if (targetTrimEndMs > targetTrimStartMs) (targetTrimEndMs * 1000f).toLong() else Long.MAX_VALUE,
+                                    onProgress = { d, t ->
+                                        val elapsed = (SystemClock.elapsedRealtime() - startedMs) / 1000.0
+                                        runOnUiThread {
+                                            runUi = RunUi(
+                                                busy = true,
+                                                preparing = false,
+                                                progress = if (t > 0) d.toFloat() / t else 0f,
+                                                framesDone = d,
+                                                framesTotal = t,
+                                                elapsedS = elapsed,
+                                            )
+                                        }
+                                    },
+                                    onLog = { appendLog(it) },
+                                    isCancelled = { cancelledFlag.get() },
+                                    trackPeriod = effective.trackPeriod,
+                                    lipSync = effective.lipSync,
+                                    voicePath = voiceFile?.absolutePath,
+                                    voiceTrimStartUs = (voiceTrimStartMs * 1000f).toLong(),
+                                    voiceTrimEndUs = if (voiceTrimEndMs > voiceTrimStartMs) (voiceTrimEndMs * 1000f).toLong() else Long.MAX_VALUE,
+                                ).swap(inFile.absolutePath, dest.absolutePath)
+                            }
+                        } catch (t: Throwable) {
+                            appendLog("Swap error: ${t.message ?: t.javaClass.simpleName}")
+                            Result.failure(t)
                         }
+                    }
+
+                    val finalNotice = NativePipe.lastDetectionNotice().takeIf { it.isNotBlank() }
+                    if (finalNotice != null && finalNotice != previewUi.detectionNotice) {
+                        previewUi = previewUi.copy(detectionNotice = finalNotice)
                     }
 
                     result.onSuccess {
@@ -1561,10 +1643,14 @@ class MainActivity : ComponentActivity() {
                     onPickLipFace = { nx, ny ->
                         val frame = previewUi.original ?: targetBitmap ?: return@SwapScreen
                         val soft = frame.asArgb8888() ?: return@SwapScreen
-                        val px = IntArray(soft.width * soft.height)
-                        soft.getPixels(px, 0, soft.width, 0, 0, soft.width, soft.height)
-                        val bgr = NativePipe.argbToBgr(px, soft.width, soft.height)
-                        val box = NativePipe.addLipReferenceFaceAt(bgr, soft.width, soft.height, nx * soft.width, ny * soft.height)
+                        val box = try {
+                            val px = IntArray(soft.width * soft.height)
+                            soft.getPixels(px, 0, soft.width, 0, 0, soft.width, soft.height)
+                            val bgr = NativePipe.argbToBgr(px, soft.width, soft.height)
+                            NativePipe.addLipReferenceFaceAt(bgr, soft.width, soft.height, nx * soft.width, ny * soft.height)
+                        } finally {
+                            if (soft !== frame) soft.recycle()
+                        }
                         if (box.size >= 4) {
                             val list = previewUi.lipReferenceBoxes.toMutableList()
                             list += box.copyOf(4)

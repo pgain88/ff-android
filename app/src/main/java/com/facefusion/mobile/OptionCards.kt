@@ -434,6 +434,48 @@ fun FaceDetectorCard(
             { onChange(opts.copy(trackPeriod = it)) },
             hint = stringResource(R.string.opt_fast_video_hint),
         )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    stringResource(R.string.opt_sideways_detection),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    stringResource(R.string.opt_sideways_detection_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                )
+            }
+            Switch(
+                checked = opts.sidewaysDetection,
+                onCheckedChange = { onChange(opts.copy(sidewaysDetection = it)) },
+                modifier = Modifier.testTag("opt_sideways_detection_switch"),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    stringResource(R.string.opt_bw_detection),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    stringResource(R.string.opt_bw_detection_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                )
+            }
+            Switch(
+                checked = opts.bwDetection,
+                onCheckedChange = { onChange(opts.copy(bwDetection = it)) },
+                modifier = Modifier.testTag("opt_bw_detection_switch"),
+            )
+        }
         Text(
             stringResource(R.string.opt_detector_note),
             style = MaterialTheme.typography.bodySmall,

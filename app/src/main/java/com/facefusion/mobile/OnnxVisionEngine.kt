@@ -42,7 +42,11 @@ object OnnxVisionEngine {
         val length: Long,
         val session: OrtSession,
         val epName: String,
+        var lastUsedNs: Long,
     )
+
+    private const val HEAVY_MODEL_BYTES = 120L * 1024L * 1024L
+    private const val MAX_SESSION_BYTES = 480L * 1024L * 1024L
 
     private var env: OrtEnvironment? = null
     private var modelDir: File? = null
@@ -146,7 +150,7 @@ object OnnxVisionEngine {
                 if (parseOk) add("bisenet")
             }
             val extraTag = if (extras.isEmpty()) "" else " + ${extras.joinToString(" + ")}"
-            val ep = synchronized(this) { sessions[swapFile.name]?.epName } ?: "XNNPACK/CPU"
+            val ep = synchronized(this) { sessions[swapFile.name]?.epName } ?: "CPU"
             return "ONNX Ready ($ep): ${swapFile.name}$extraTag"
         }
         return lastStatus.ifEmpty { "Bundled 468pt 3D Face Mesh + Neural SelfieSeg" }
@@ -168,6 +172,26 @@ object OnnxVisionEngine {
     private fun getEnv(): OrtEnvironment =
         env ?: OrtEnvironment.getEnvironment().also { env = it }
 
+    private fun evictForBudgetLocked(incomingName: String, incomingBytes: Long) {
+        if (incomingBytes >= HEAVY_MODEL_BYTES) {
+            val heavyOthers = sessions.entries
+                .filter { it.key != incomingName && it.value.length >= HEAVY_MODEL_BYTES }
+                .map { it.key }
+            for (k in heavyOthers) {
+                runCatching { sessions.remove(k)?.session?.close() }
+            }
+        }
+        while (sessions.isNotEmpty()) {
+            val total = sessions.values.sumOf { it.length }
+            if (total + incomingBytes <= MAX_SESSION_BYTES) break
+            val victim = sessions.entries
+                .filter { it.key != incomingName }
+                .minByOrNull { it.value.lastUsedNs }
+                ?.key ?: break
+            runCatching { sessions.remove(victim)?.session?.close() }
+        }
+    }
+
     private fun getSession(fileName: String): Pair<OrtSession, File>? {
         val dir = modelDir ?: return null
         val file = File(dir, fileName)
@@ -178,34 +202,37 @@ object OnnxVisionEngine {
                 cached.lastModified == file.lastModified() &&
                 cached.length == file.length()
             ) {
+                cached.lastUsedNs = System.nanoTime()
                 return cached.session to file
             }
-            cached?.session?.close()
+            runCatching { cached?.session?.close() }
             sessions.remove(fileName)
+
+            // Evict other heavy or stale sessions before allocating native memory so
+            // simultaneous models never trigger Android lmkd SIGKILL.
+            evictForBudgetLocked(fileName, file.length())
 
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
 
-            // 1. Try XNNPACK EP first (fast ARM64 NEON/dotprod kernels, full dynamic-shape support)
-            val xnnSession = runCatching {
+            // Use CPU EP with BASIC_OPT + SEQUENTIAL execution to prevent XNNPACK / ALL_OPT
+            // native SIGSEGV crashes on dynamic-shape PyTorch-exported ONNX graphs.
+            val created = try {
                 val opts = OrtSession.SessionOptions().apply {
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+                    setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
                     setIntraOpNumThreads(threads)
-                    addXnnpack(mapOf("intra_op_num_threads" to threads.toString()))
+                    setInterOpNumThreads(1)
                 }
-                getEnv().createSession(file.absolutePath, opts) to "XNNPACK"
-            }.getOrNull()
-
-            // 2. Fallback to pure CPU EP if XNNPACK fails on any op
-            val created = xnnSession ?: runCatching {
-                val opts = OrtSession.SessionOptions().apply {
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                    setIntraOpNumThreads(threads)
+                try {
+                    getEnv().createSession(file.absolutePath, opts) to "CPU"
+                } finally {
+                    runCatching { opts.close() }
                 }
-                getEnv().createSession(file.absolutePath, opts) to "CPU"
-            }.onFailure { err ->
+            } catch (err: Throwable) {
                 lastStatus = "ONNX load failed for $fileName: ${err.message}"
                 Log.w(TAG, "Failed to load ONNX model $fileName", err)
-            }.getOrNull() ?: return null
+                return null
+            }
 
             sessions[fileName] = CachedSession(
                 file = file,
@@ -213,6 +240,7 @@ object OnnxVisionEngine {
                 length = file.length(),
                 session = created.first,
                 epName = created.second,
+                lastUsedNs = System.nanoTime(),
             )
             return created.first to file
         }
@@ -245,26 +273,27 @@ object OnnxVisionEngine {
     ): FloatArray? {
         val (session, _) = getSession("arcface_w600k_r50.onnx") ?: return null
         val size = 112
-        val aligned = warpSimilarityCrop(
-            bmp = bmp,
-            leftEye = leftEye,
-            rightEye = rightEye,
-            nose = nose,
-            mouthLeft = mouthLeft,
-            mouthRight = mouthRight,
-            dstPts = ARCFACE_112,
-            size = size,
-        )
+        var aligned: Bitmap? = null
+        return try {
+            aligned = warpSimilarityCrop(
+                bmp = bmp,
+                leftEye = leftEye,
+                rightEye = rightEye,
+                nose = nose,
+                mouthLeft = mouthLeft,
+                mouthRight = mouthRight,
+                dstPts = ARCFACE_112,
+                size = size,
+            )
 
-        val inputName = session.inputNames.firstOrNull() ?: return null
-        val nhwc = isNhwcInput(session, inputName)
-        val tensorBuf = bitmapToTensorBuffer(aligned, mean = 127.5f, std = 127.5f, nhwc = nhwc)
-        val shape = if (nhwc) longArrayOf(1, size.toLong(), size.toLong(), 3) else longArrayOf(1, 3, size.toLong(), size.toLong())
-        return runCatching {
+            val inputName = session.inputNames.firstOrNull() ?: return null
+            val nhwc = isNhwcInput(session, inputName)
+            val tensorBuf = bitmapToTensorBuffer(aligned, mean = 127.5f, std = 127.5f, nhwc = nhwc)
+            val shape = if (nhwc) longArrayOf(1, size.toLong(), size.toLong(), 3) else longArrayOf(1, 3, size.toLong(), size.toLong())
             OnnxTensor.createTensor(getEnv(), tensorBuf, shape).use { t ->
                 session.run(mapOf(inputName to t)).use { res ->
                     val out = res.get(0) as? OnnxTensor ?: return@use null
-                    val fb = out.floatBuffer
+                    val fb = out.floatBuffer ?: return@use null
                     if (fb.remaining() < 512) return@use null
                     val emb = FloatArray(512)
                     fb.get(emb)
@@ -272,10 +301,13 @@ object OnnxVisionEngine {
                     emb
                 }
             }
-        }.onFailure {
-            lastStatus = "ArcFace error: ${it.message}"
-            Log.w(TAG, "ArcFace inference failed", it)
-        }.getOrNull()
+        } catch (t: Throwable) {
+            lastStatus = "ArcFace error: ${t.message}"
+            Log.w(TAG, "ArcFace inference failed", t)
+            null
+        } finally {
+            aligned?.recycle()
+        }
     }
 
     /**
@@ -334,40 +366,41 @@ object OnnxVisionEngine {
         }
 
         val forwardMatrix = Matrix()
-        val crop = warpSimilarityCrop(
-            bmp = targetBmp,
-            leftEye = leftEye,
-            rightEye = rightEye,
-            nose = nose,
-            mouthLeft = mouthLeft,
-            mouthRight = mouthRight,
-            dstPts = dstTemplate,
-            size = modelSize,
-            outMatrix = forwardMatrix,
-        )
+        var crop: Bitmap? = null
+        return try {
+            crop = warpSimilarityCrop(
+                bmp = targetBmp,
+                leftEye = leftEye,
+                rightEye = rightEye,
+                nose = nose,
+                mouthLeft = mouthLeft,
+                mouthRight = mouthRight,
+                dstPts = dstTemplate,
+                size = modelSize,
+                outMatrix = forwardMatrix,
+            )
 
-        val latentEmb = if (isInswapper) {
-            projectInswapperEmap(diskFile, sourceArcFaceEmbedding)
-        } else {
-            sourceArcFaceEmbedding.copyOf()
-        }
+            val latentEmb = if (isInswapper) {
+                projectInswapperEmap(diskFile, sourceArcFaceEmbedding)
+            } else {
+                sourceArcFaceEmbedding.copyOf()
+            }
 
-        val targetTensorBuf = if (isInswapper) {
-            bitmapToTensorBuffer(crop, mean = 0f, std = 255f, nhwc = targetIsNhwc)
-        } else {
-            bitmapToTensorBuffer(crop, mean = 127.5f, std = 127.5f, nhwc = targetIsNhwc)
-        }
-        val tgtShape = if (targetIsNhwc) {
-            longArrayOf(1, modelSize.toLong(), modelSize.toLong(), 3)
-        } else {
-            longArrayOf(1, 3, modelSize.toLong(), modelSize.toLong())
-        }
-        val embBuf = FloatBuffer.allocate(512).apply {
-            put(latentEmb)
-            rewind()
-        }
+            val targetTensorBuf = if (isInswapper) {
+                bitmapToTensorBuffer(crop, mean = 0f, std = 255f, nhwc = targetIsNhwc)
+            } else {
+                bitmapToTensorBuffer(crop, mean = 127.5f, std = 127.5f, nhwc = targetIsNhwc)
+            }
+            val tgtShape = if (targetIsNhwc) {
+                longArrayOf(1, modelSize.toLong(), modelSize.toLong(), 3)
+            } else {
+                longArrayOf(1, 3, modelSize.toLong(), modelSize.toLong())
+            }
+            val embBuf = FloatBuffer.allocate(512).apply {
+                put(latentEmb)
+                rewind()
+            }
 
-        return runCatching {
             val ort = getEnv()
             OnnxTensor.createTensor(ort, targetTensorBuf, tgtShape).use { tgtT ->
                 OnnxTensor.createTensor(ort, embBuf, longArrayOf(1, 512)).use { srcT ->
@@ -376,8 +409,9 @@ object OnnxVisionEngine {
                         val outT = res.get(0) as? OnnxTensor ?: return@use null
                         val outShape = (outT.info as? TensorInfo)?.shape ?: longArrayOf()
                         val outNhwc = outShape.size == 4 && outShape[3] == 3L && outShape[1] != 3L
+                        val fb = outT.floatBuffer ?: return@use null
                         val swapped = tensorBufferToBitmap(
-                            fb = outT.floatBuffer,
+                            fb = fb,
                             w = modelSize,
                             h = modelSize,
                             nhwc = outNhwc,
@@ -388,10 +422,13 @@ object OnnxVisionEngine {
                     }
                 }
             }
-        }.onFailure {
-            lastStatus = "ONNX ${file.name} failed: ${it.message}"
-            Log.w(TAG, "Neural swapper ${file.name} inference failed", it)
-        }.getOrNull()
+        } catch (t: Throwable) {
+            lastStatus = "ONNX ${file.name} failed: ${t.message}"
+            Log.w(TAG, "Neural swapper ${file.name} inference failed", t)
+            null
+        } finally {
+            crop?.recycle()
+        }
     }
 
     /**
@@ -419,18 +456,19 @@ object OnnxVisionEngine {
             }
         }
         val imgIn = imageInputName ?: session.inputNames.firstOrNull() ?: return null
-        val scaled = if (facePatch.width == size && facePatch.height == size) {
-            facePatch
-        } else {
-            Bitmap.createScaledBitmap(facePatch, size, size, true)
-        }
-        val inBuf = bitmapToTensorBuffer(scaled, mean = 127.5f, std = 127.5f, nhwc = nhwc)
-        val inShape = if (nhwc) {
-            longArrayOf(1, size.toLong(), size.toLong(), 3)
-        } else {
-            longArrayOf(1, 3, size.toLong(), size.toLong())
-        }
-        return runCatching {
+        var scaled: Bitmap? = null
+        return try {
+            scaled = if (facePatch.width == size && facePatch.height == size) {
+                facePatch
+            } else {
+                Bitmap.createScaledBitmap(facePatch, size, size, true)
+            }
+            val inBuf = bitmapToTensorBuffer(scaled, mean = 127.5f, std = 127.5f, nhwc = nhwc)
+            val inShape = if (nhwc) {
+                longArrayOf(1, size.toLong(), size.toLong(), 3)
+            } else {
+                longArrayOf(1, 3, size.toLong(), size.toLong())
+            }
             val ort = getEnv()
             OnnxTensor.createTensor(ort, inBuf, inShape).use { imgT ->
                 val weightTensor = weightInputName?.let {
@@ -447,16 +485,20 @@ object OnnxVisionEngine {
                         val outT = res.get(0) as? OnnxTensor ?: return@use null
                         val outShape = (outT.info as? TensorInfo)?.shape ?: longArrayOf()
                         val outNhwc = outShape.size == 4 && outShape[3] == 3L && outShape[1] != 3L
-                        tensorBufferToBitmap(outT.floatBuffer, size, size, nhwc = outNhwc, hintZeroToOne = false)
+                        val fb = outT.floatBuffer ?: return@use null
+                        tensorBufferToBitmap(fb, size, size, nhwc = outNhwc, hintZeroToOne = false)
                     }
                 } finally {
                     weightTensor?.close()
                 }
             }
-        }.onFailure {
-            lastStatus = "$modelName error: ${it.message}"
-            Log.w(TAG, "Enhancer $modelName inference failed", it)
-        }.getOrNull()
+        } catch (t: Throwable) {
+            lastStatus = "$modelName error: ${t.message}"
+            Log.w(TAG, "Enhancer $modelName inference failed", t)
+            null
+        } finally {
+            if (scaled != null && scaled !== facePatch) scaled.recycle()
+        }
     }
 
     /**
@@ -487,38 +529,39 @@ object OnnxVisionEngine {
         val ctxHalf = max(faceBox.width(), faceBox.height()) * 0.825f
         val ctxRect = RectF(cx - ctxHalf, cy - ctxHalf, cx + ctxHalf, cy + ctxHalf)
 
-        val ctxCrop = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val ctxCanvas = Canvas(ctxCrop)
-        ctxCanvas.drawColor(android.graphics.Color.rgb(128, 128, 128))
-        val m = Matrix().apply {
-            setRectToRect(ctxRect, RectF(0f, 0f, size.toFloat(), size.toFloat()), Matrix.ScaleToFit.FILL)
-        }
-        ctxCanvas.drawBitmap(targetBmp, m, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        var ctxCrop: Bitmap? = null
+        val rawMask = try {
+            ctxCrop = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val ctxCanvas = Canvas(ctxCrop)
+            ctxCanvas.drawColor(android.graphics.Color.rgb(128, 128, 128))
+            val m = Matrix().apply {
+                setRectToRect(ctxRect, RectF(0f, 0f, size.toFloat(), size.toFloat()), Matrix.ScaleToFit.FILL)
+            }
+            ctxCanvas.drawBitmap(targetBmp, m, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
 
-        val px = IntArray(size * size)
-        ctxCrop.getPixels(px, 0, size, 0, 0, size, size)
-        val plane = size * size
-        val fb = FloatBuffer.allocate(3 * plane)
-        val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
-        val std = floatArrayOf(0.229f, 0.224f, 0.225f)
-        for (i in 0 until plane) {
-            val c = px[i]
-            fb.put(i, (((c ushr 16) and 0xFF) / 255f - mean[0]) / std[0])
-            fb.put(plane + i, (((c ushr 8) and 0xFF) / 255f - mean[1]) / std[1])
-            fb.put(2 * plane + i, ((c and 0xFF) / 255f - mean[2]) / std[2])
-        }
-        fb.rewind()
+            val px = IntArray(size * size)
+            ctxCrop.getPixels(px, 0, size, 0, 0, size, size)
+            val plane = size * size
+            val fb = FloatBuffer.allocate(3 * plane)
+            val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
+            val std = floatArrayOf(0.229f, 0.224f, 0.225f)
+            for (i in 0 until plane) {
+                val c = px[i]
+                fb.put(i, (((c ushr 16) and 0xFF) / 255f - mean[0]) / std[0])
+                fb.put(plane + i, (((c ushr 8) and 0xFF) / 255f - mean[1]) / std[1])
+                fb.put(2 * plane + i, ((c and 0xFF) / 255f - mean[2]) / std[2])
+            }
+            fb.rewind()
 
-        val rawMask = runCatching {
             OnnxTensor.createTensor(getEnv(), fb, longArrayOf(1, 3, size.toLong(), size.toLong())).use { t ->
                 session.run(mapOf(inputName to t)).use { res ->
                     val outT = res.get(0) as? OnnxTensor ?: return@use null
                     val outShape = (outT.info as? TensorInfo)?.shape ?: longArrayOf()
-                    val classes = if (outShape.size == 4) outShape[1].toInt() else 19
-                    val oh = if (outShape.size == 4) outShape[2].toInt() else size
-                    val ow = if (outShape.size == 4) outShape[3].toInt() else size
+                    val classes = if (outShape.size == 4 && outShape[1] > 0L) outShape[1].toInt() else 19
+                    val oh = if (outShape.size == 4 && outShape[2] > 0L) outShape[2].toInt() else size
+                    val ow = if (outShape.size == 4 && outShape[3] > 0L) outShape[3].toInt() else size
                     val outPlane = ow * oh
-                    val logits = outT.floatBuffer
+                    val logits = outT.floatBuffer ?: return@use null
                     if (logits.remaining() < classes * outPlane) return@use null
                     val arr = FloatArray(classes * outPlane)
                     logits.get(arr)
@@ -546,9 +589,12 @@ object OnnxVisionEngine {
                     Triple(mArr, ow, oh)
                 }
             }
-        }.onFailure {
-            Log.w(TAG, "BiSeNet face parser failed", it)
-        }.getOrNull() ?: return null
+        } catch (t: Throwable) {
+            Log.w(TAG, "BiSeNet face parser failed", t)
+            null
+        } finally {
+            ctxCrop?.recycle()
+        } ?: return null
 
         val (srcM, sw, sh) = rawMask
         val out = FloatArray(outW * outH)

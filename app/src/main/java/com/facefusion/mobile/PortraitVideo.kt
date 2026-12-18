@@ -199,190 +199,196 @@ class PortraitVideo(
         var videoTrack = -1
         var audioTrack = -1
         var muxing = false
-        fun drain(endOfStream: Boolean) {
-            val info = MediaCodec.BufferInfo()
-            while (true) {
-                val ix = encoder.dequeueOutputBuffer(info, if (endOfStream) 10_000 else 0)
-                when {
-                    ix == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) return
-                    ix == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        videoTrack = muxer.addTrack(encoder.outputFormat)
-                        if (audio != null) {
-                            audioTrack = runCatching { muxer.addTrack(audio.first) }.getOrDefault(-1)
+        var muxerStarted = false
+        try {
+            fun drain(endOfStream: Boolean) {
+                val info = MediaCodec.BufferInfo()
+                while (true) {
+                    val ix = encoder.dequeueOutputBuffer(info, if (endOfStream) 10_000 else 0)
+                    when {
+                        ix == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) return
+                        ix == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            videoTrack = muxer.addTrack(encoder.outputFormat)
+                            if (audio != null) {
+                                audioTrack = runCatching { muxer.addTrack(audio.first) }.getOrDefault(-1)
+                            }
+                            muxer.start()
+                            muxerStarted = true
+                            muxing = true
                         }
-                        muxer.start()
-                        muxing = true
-                    }
-                    ix >= 0 -> {
-                        val out = encoder.getOutputBuffer(ix)!!
-                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
-                        if (info.size > 0 && muxing) {
-                            out.position(info.offset)
-                            out.limit(info.offset + info.size)
-                            muxer.writeSampleData(videoTrack, out, info)
+                        ix >= 0 -> {
+                            val out = encoder.getOutputBuffer(ix)!!
+                            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
+                            if (info.size > 0 && muxing) {
+                                out.position(info.offset)
+                                out.limit(info.offset + info.size)
+                                muxer.writeSampleData(videoTrack, out, info)
+                            }
+                            val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                            encoder.releaseOutputBuffer(ix, false)
+                            if (eos) return
                         }
-                        val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                        encoder.releaseOutputBuffer(ix, false)
-                        if (eos) return
                     }
                 }
             }
-        }
 
-        NativePipe.resetStats()
-        val start = System.currentTimeMillis()
-        val frameUs = 1_000_000L / rate
-        var written = 0
-        var cancelled = false
-        fun emit(driverBgr: ByteArray?, ptsUs: Long) {
-            val frame = frame0.copyOf()
-            if (NativePipe.portraitFrame(
-                    driverBgr,
-                    dw.takeIf { rotation % 180 == 0 } ?: dh,
-                    dh.takeIf { rotation % 180 == 0 } ?: dw,
-                    frame,
-                    outW,
-                    outH,
-                    if (syncing) written else -1
-                ) < 0
-            ) {
-                error("pipeline: ${NativePipe.lastError()}")
+            NativePipe.resetStats()
+            val start = System.currentTimeMillis()
+            val frameUs = 1_000_000L / rate
+            var written = 0
+            var cancelled = false
+            fun emit(driverBgr: ByteArray?, ptsUs: Long) {
+                val frame = frame0.copyOf()
+                if (NativePipe.portraitFrame(
+                        driverBgr,
+                        dw.takeIf { rotation % 180 == 0 } ?: dh,
+                        dh.takeIf { rotation % 180 == 0 } ?: dw,
+                        frame,
+                        outW,
+                        outH,
+                        if (syncing) written else -1
+                    ) < 0
+                ) {
+                    error("pipeline: ${NativePipe.lastError()}")
+                }
+                onFrame(frame, outW, outH)
+                val ix = encoder.dequeueInputBuffer(100_000)
+                if (ix >= 0) queueBgrFrame(encoder, ix, frame, outW, outH, ptsUs, onLog)
+                else onLog("encoder took no input for 100 ms: one frame dropped")
+                written++
+                onProgress(written, maxOf(expected, written))
+                drain(false)
             }
-            onFrame(frame, outW, outH)
-            val ix = encoder.dequeueInputBuffer(100_000)
-            if (ix >= 0) queueBgrFrame(encoder, ix, frame, outW, outH, ptsUs, onLog)
-            else onLog("encoder took no input for 100 ms: one frame dropped")
-            written++
-            onProgress(written, maxOf(expected, written))
-            drain(false)
-        }
 
-        if (driverPath == null) {
-            for (i in 0 until expected) {
-                if (isCancelled()) {
-                    cancelled = true
-                    break
-                }
-                emit(null, i * frameUs)
-            }
-        } else {
-            val ex = extractor!!
-            val dec = decoder!!
-            val info = MediaCodec.BufferInfo()
-            var inEos = false
-            var outEos = false
-            var lastSlot = -1L
-            var t0 = -1L
-            while (!outEos) {
-                if (isCancelled()) {
-                    cancelled = true
-                    break
-                }
-                if (!inEos) {
-                    val ii = dec.dequeueInputBuffer(10_000)
-                    if (ii >= 0) {
-                        val n = ex.readSampleData(dec.getInputBuffer(ii)!!, 0)
-                        if (n < 0) {
-                            dec.queueInputBuffer(ii, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inEos = true
-                        } else {
-                            dec.queueInputBuffer(ii, 0, n, ex.sampleTime, 0)
-                            ex.advance()
-                        }
+            if (driverPath == null) {
+                for (i in 0 until expected) {
+                    if (isCancelled()) {
+                        cancelled = true
+                        break
                     }
+                    emit(null, i * frameUs)
                 }
-                val oi = dec.dequeueOutputBuffer(info, 10_000)
-                if (oi >= 0) {
-                    if (info.size > 0) {
-                        if (t0 < 0) t0 = info.presentationTimeUs
-                        val rel = info.presentationTimeUs - t0
-                        val slot = if (rate >= inRate) {
-                            lastSlot + 1
-                        } else {
-                            (rel * rate + 500_000L) / 1_000_000L
-                        }
-                        if (slot > lastSlot) {
-                            lastSlot = slot
-                            val image = dec.getOutputImage(oi)
-                            if (image != null) {
-                                val p = image.planes
-                                fun bytes(b: ByteBuffer): ByteArray {
-                                    val a = ByteArray(b.remaining())
-                                    b.get(a)
-                                    return a
-                                }
-                                val bgr = NativePipe.yuvToBgr(
-                                    bytes(p[0].buffer), p[0].rowStride,
-                                    bytes(p[1].buffer), p[1].rowStride, p[1].pixelStride,
-                                    bytes(p[2].buffer), p[2].rowStride, p[2].pixelStride,
-                                    dw, dh
-                                )
-                                image.close()
-                                val upright = if (rotation == 0) bgr
-                                else NativePipe.rotateBgr(bgr, dw, dh, rotation)
-                                emit(upright, if (rate >= inRate) rel else slot * frameUs)
+            } else {
+                val ex = extractor!!
+                val dec = decoder!!
+                val info = MediaCodec.BufferInfo()
+                var inEos = false
+                var outEos = false
+                var lastSlot = -1L
+                var t0 = -1L
+                while (!outEos) {
+                    if (isCancelled()) {
+                        cancelled = true
+                        break
+                    }
+                    if (!inEos) {
+                        val ii = dec.dequeueInputBuffer(10_000)
+                        if (ii >= 0) {
+                            val inBuf = dec.getInputBuffer(ii)
+                            val n = if (inBuf == null) -1 else ex.readSampleData(inBuf, 0)
+                            if (n < 0) {
+                                dec.queueInputBuffer(ii, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inEos = true
+                            } else {
+                                dec.queueInputBuffer(ii, 0, n, ex.sampleTime, 0)
+                                ex.advance()
                             }
                         }
                     }
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outEos = true
-                    dec.releaseOutputBuffer(oi, false)
+                    val oi = dec.dequeueOutputBuffer(info, 10_000)
+                    if (oi >= 0) {
+                        if (info.size > 0) {
+                            if (t0 < 0) t0 = info.presentationTimeUs
+                            val rel = info.presentationTimeUs - t0
+                            val slot = if (rate >= inRate) {
+                                lastSlot + 1
+                            } else {
+                                (rel * rate + 500_000L) / 1_000_000L
+                            }
+                            if (slot > lastSlot) {
+                                lastSlot = slot
+                                val image = runCatching { dec.getOutputImage(oi) }.getOrNull()
+                                if (image != null) {
+                                    val bgr = try {
+                                        val p = image.planes
+                                        fun bytes(b: ByteBuffer): ByteArray {
+                                            val a = ByteArray(b.remaining())
+                                            b.get(a)
+                                            return a
+                                        }
+                                        NativePipe.yuvToBgr(
+                                            bytes(p[0].buffer), p[0].rowStride,
+                                            bytes(p[1].buffer), p[1].rowStride, p[1].pixelStride,
+                                            bytes(p[2].buffer), p[2].rowStride, p[2].pixelStride,
+                                            dw, dh
+                                        )
+                                    } finally {
+                                        image.close()
+                                    }
+                                    val upright = if (rotation == 0) bgr
+                                    else NativePipe.rotateBgr(bgr, dw, dh, rotation)
+                                    emit(upright, if (rate >= inRate) rel else slot * frameUs)
+                                }
+                            }
+                        }
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outEos = true
+                        dec.releaseOutputBuffer(oi, false)
+                    }
                 }
             }
-            dec.stop()
-            dec.release()
-            ex.release()
-        }
-        if (cancelled) onLog("cancelled after $written frames -- keeping them")
-        val ei = encoder.dequeueInputBuffer(100_000)
-        if (ei >= 0) encoder.queueInputBuffer(ei, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-        drain(true)
-        if (!muxing) {
-            encoder.stop()
-            encoder.release()
-            muxer.release()
-            File(outputPath).delete()
-            error(if (cancelled) "cancelled before any frame was written" else "no frames encoded")
-        }
-        val lengthUs = written * frameUs
-        if (audio != null && audioTrack >= 0) {
-            runCatching {
-                val ai = MediaCodec.BufferInfo()
-                var n = 0
-                for (pk in audio.second) {
-                    if (pk.ptsUs > lengthUs) break
-                    ai.offset = 0
-                    ai.size = pk.bytes.size
-                    ai.presentationTimeUs = pk.ptsUs
-                    ai.flags = MediaCodec.BUFFER_FLAG_KEY_FRAME
-                    muxer.writeSampleData(audioTrack, ByteBuffer.wrap(pk.bytes), ai)
-                    n++
-                }
-                onLog(
-                    "audio: $n AAC packets written" +
-                        (if (voice != null && syncing) " (the voice)" else " (the driver's)")
-                )
-            }.onFailure { onLog("audio: writing it failed (${it.javaClass.simpleName}), video kept") }
-        }
-        encoder.stop()
-        encoder.release()
-        muxer.stop()
-        muxer.release()
-        val ms = System.currentTimeMillis() - start
-        onLog(
-            (if (cancelled) "partial: " else "") +
-                "wrote ${File(outputPath).length() / 1024} KB, $written frames"
-        )
-        if (written > 0 && ms > 0) {
+            if (cancelled) onLog("cancelled after $written frames -- keeping them")
+            val ei = encoder.dequeueInputBuffer(100_000)
+            if (ei >= 0) encoder.queueInputBuffer(ei, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            drain(true)
+            if (!muxing) {
+                File(outputPath).delete()
+                error(if (cancelled) "cancelled before any frame was written" else "no frames encoded")
+            }
+            val lengthUs = written * frameUs
+            if (audio != null && audioTrack >= 0) {
+                runCatching {
+                    val ai = MediaCodec.BufferInfo()
+                    var n = 0
+                    for (pk in audio.second) {
+                        if (pk.ptsUs > lengthUs) break
+                        ai.offset = 0
+                        ai.size = pk.bytes.size
+                        ai.presentationTimeUs = pk.ptsUs
+                        ai.flags = MediaCodec.BUFFER_FLAG_KEY_FRAME
+                        muxer.writeSampleData(audioTrack, ByteBuffer.wrap(pk.bytes), ai)
+                        n++
+                    }
+                    onLog(
+                        "audio: $n AAC packets written" +
+                            (if (voice != null && syncing) " (the voice)" else " (the driver's)")
+                    )
+                }.onFailure { onLog("audio: writing it failed (${it.javaClass.simpleName}), video kept") }
+            }
+            val ms = System.currentTimeMillis() - start
             onLog(
-                "%.1f fps  (%.1f ms/frame, %d frames in %.1fs)".format(
-                    written * 1000.0 / ms,
-                    ms.toDouble() / written,
-                    written,
-                    ms / 1000.0
-                )
+                (if (cancelled) "partial: " else "") +
+                    "wrote ${File(outputPath).length() / 1024} KB, $written frames"
             )
+            if (written > 0 && ms > 0) {
+                onLog(
+                    "%.1f fps  (%.1f ms/frame, %d frames in %.1fs)".format(
+                        written * 1000.0 / ms,
+                        ms.toDouble() / written,
+                        written,
+                        ms / 1000.0
+                    )
+                )
+            }
+            NativePipe.stageMillis().takeIf { it.isNotEmpty() }?.let(onLog)
+            outputPath
+        } finally {
+            runCatching { decoder?.stop() }
+            runCatching { decoder?.release() }
+            runCatching { extractor?.release() }
+            runCatching { encoder.stop() }
+            runCatching { encoder.release() }
+            if (muxerStarted) runCatching { muxer.stop() }
+            runCatching { muxer.release() }
         }
-        NativePipe.stageMillis().takeIf { it.isNotEmpty() }?.let(onLog)
-        outputPath
     }
 }
