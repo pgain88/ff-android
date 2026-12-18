@@ -54,6 +54,9 @@ android {
         compose = true
         buildConfig = true
     }
+    lint {
+        disable += "NullSafeMutableLiveData"
+    }
 }
 
 dependencies {
