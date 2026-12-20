@@ -49,13 +49,25 @@ jobs:
       - name: Build Release APK
         run: ./gradlew assembleRelease
 
+      - name: Set release metadata
+        id: release_meta
+        if: github.event_name != 'pull_request'
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "tag_name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "release_name=Face Swapper Android ${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag_name=build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "release_name=Face Swapper Android Build ${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish GitHub Release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && format('Face Swapper Android {0}', github.ref_name) || format('Face Swapper Android (Build #{0})', github.run_number) }}
-          target_commitish: ${{ github.sha }}
+          tag_name: "${{ steps.release_meta.outputs.tag_name }}"
+          name: "${{ steps.release_meta.outputs.release_name }}"
+          target_commitish: "${{ github.sha }}"
           files: app/build/outputs/apk/release/app-release.apk
           generate_release_notes: true
           make_latest: "true"
