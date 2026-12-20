@@ -105,8 +105,8 @@ private val FfTypography = Typography(
 
 val WordmarkStyle = TextStyle(
     fontFamily = FontFamily.SansSerif,
-    fontSize = 26.sp,
-    letterSpacing = 1.sp,
+    fontSize = 19.sp,
+    letterSpacing = 0.2.sp,
 )
 
 @Composable

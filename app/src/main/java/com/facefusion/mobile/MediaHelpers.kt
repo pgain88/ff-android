@@ -73,18 +73,27 @@ object MediaHelpers {
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
     }
 
+    fun scaleKeepAspect(bmp: Bitmap, maxEdge: Int): Bitmap {
+        val w = bmp.width
+        val h = bmp.height
+        val maxDim = maxOf(w, h)
+        if (w <= 0 || h <= 0 || maxDim <= maxEdge) return bmp
+        val scale = maxEdge.toFloat() / maxDim.toFloat()
+        val dstW = (w * scale).toInt().coerceAtLeast(1)
+        val dstH = (h * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bmp, dstW, dstH, true)
+    }
+
     fun cropPersonThumb(frame: Bitmap, box: List<Float>): Bitmap? = runCatching {
         if (box.size < 4 || frame.width < 2 || frame.height < 2) return@runCatching null
         val x0 = box[0].toInt().coerceIn(0, frame.width - 1)
         val y0 = box[1].toInt().coerceIn(0, frame.height - 1)
         val x1 = box[2].toInt().coerceIn(x0 + 1, frame.width)
         val y1 = box[3].toInt().coerceIn(y0 + 1, frame.height)
-        Bitmap.createScaledBitmap(
-            Bitmap.createBitmap(frame, x0, y0, x1 - x0, y1 - y0),
-            96,
-            96,
-            true,
-        )
+        val crop = Bitmap.createBitmap(frame, x0, y0, x1 - x0, y1 - y0)
+        val scaled = scaleKeepAspect(crop, 160)
+        if (scaled !== crop) crop.recycle()
+        scaled
     }.getOrNull()
 
     fun batchThumb(file: File): Bitmap? = runCatching {

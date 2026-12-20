@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
             .sortedByDescending { it.lastModified() }
             .mapNotNull { file ->
                 val bmp = MediaHelpers.decodeOriented(file, maxEdge = 1024) ?: return@mapNotNull null
-                val thumb = Bitmap.createScaledBitmap(bmp, 96, 96, true)
+                val thumb = MediaHelpers.scaleKeepAspect(bmp, 256)
                 if (thumb !== bmp) bmp.recycle()
                 SavedFace(Uri.fromFile(file), thumb, file.lastModified())
             }
@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
     ): SavedFace? = runCatching {
         val out = File(dir, "face_$tag.jpg")
         out.outputStream().use { s -> bmp.compress(Bitmap.CompressFormat.JPEG, 92, s) }
-        val thumb = Bitmap.createScaledBitmap(bmp, 96, 96, true)
+        val thumb = MediaHelpers.scaleKeepAspect(bmp, 256)
         SavedFace(Uri.fromFile(out), thumb, out.lastModified()).also { list.add(0, it) }
     }.getOrNull()
 
@@ -110,7 +110,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        BugReport.install(applicationContext)
         ModelPaths.apply(this)
         ApiService.restore(this)
         ModelDownload.loadSource(this)
@@ -140,11 +139,9 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun buildModelSections(guidanceTier: String): List<ModelSection> {
+    private fun buildModelSections(): List<ModelSection> {
         val dir = ModelPaths.dir(this)
         val specs: List<Triple<String, String, Boolean>> = listOf(
-            Triple("yoloface", getString(R.string.model_detector), true),
-            Triple("fan2d", getString(R.string.model_landmarker), true),
             Triple("arcface", getString(R.string.model_recogniser), true),
             Triple("hyperswap", getString(R.string.model_swapper), true),
             Triple("hyperswap_1b", "${getString(R.string.model_swapper)} (1b)", false),
@@ -153,62 +150,41 @@ class MainActivity : ComponentActivity() {
             Triple("gfpgan", getString(R.string.model_enhancer_gfpgan), false),
             Triple("gpen", getString(R.string.model_enhancer), false),
             Triple("face_parser", getString(R.string.model_face_parser), false),
-            Triple("edtalk", getString(R.string.model_lip_syncer_256), false),
-            Triple(ModelPaths.LIVEPORTRAIT, getString(R.string.model_face_editor), false),
-            Triple("fan685", getString(R.string.model_landmark_refiner), false),
             Triple("inswapper", getString(R.string.model_swapper_retired), false),
         )
 
-        fun sectionFor(tier: String, active: Boolean, note: String?): ModelSection {
-            val rows = specs.mapNotNull { (model, label, required) ->
-                val files = ModelPaths.filesFor(tier, model)
-                if (files.isEmpty()) return@mapNotNull null
-                val diskFiles = files.map { File(dir, it) }
-                val present = diskFiles.all { it.canRead() && it.length() > 0L }
-                if (model == "inswapper" && !present && tier != ModelPaths.ONNX_TIER) return@mapNotNull null
-                val bytes = diskFiles.sumOf { if (it.isFile) it.length() else 0L }
-                ModelRow(
-                    label = label,
-                    fileName = if (files.size == 1) files.first() else files.joinToString(", "),
-                    bytes = bytes,
-                    present = present,
-                    required = required,
-                    files = files,
-                )
-            }
-            val presentCount = rows.count { it.present }
-            val totalBytes = rows.filter { it.present }.sumOf { it.bytes }
-            val title = when (tier) {
-                ModelPaths.ONNX_TIER -> getString(R.string.set_models_onnx)
-                ModelPaths.NCNN_TIER -> getString(R.string.set_models_gpu)
-                else -> getString(R.string.set_models_npu, tier)
-            }
-            val summary = getString(
-                R.string.set_models_summary,
-                presentCount,
-                rows.size,
-                "%.1f MB".format(totalBytes / 1048576.0),
-            )
-            return ModelSection(
-                title = title,
-                summary = summary,
-                rows = rows,
-                active = active,
-                note = note,
+        val rows = specs.mapNotNull { (model, label, required) ->
+            val files = ModelPaths.filesFor(ModelPaths.ONNX_TIER, model)
+            if (files.isEmpty()) return@mapNotNull null
+            val diskFiles = files.map { File(dir, it) }
+            val present = diskFiles.all { it.canRead() && it.length() > 0L }
+            val bytes = diskFiles.sumOf { if (it.isFile) it.length() else 0L }
+            ModelRow(
+                label = label,
+                fileName = files.first(),
+                bytes = bytes,
+                present = present,
+                required = required,
+                files = files,
             )
         }
-
-        val out = mutableListOf(sectionFor(guidanceTier, active = true, note = null))
-        ModelPaths.variantsOnDisk(this)
-            .filter { it != guidanceTier }
-            .forEach { otherTier ->
-                out += sectionFor(
-                    tier = otherTier,
-                    active = false,
-                    note = getString(R.string.set_models_inactive_note),
-                )
-            }
-        return out
+        val presentCount = rows.count { it.present }
+        val totalBytes = rows.filter { it.present }.sumOf { it.bytes }
+        val summary = getString(
+            R.string.set_models_summary,
+            presentCount,
+            rows.size,
+            "%.1f MB".format(totalBytes / 1048576.0),
+        )
+        return listOf(
+            ModelSection(
+                title = getString(R.string.set_models_onnx),
+                summary = summary,
+                rows = rows,
+                active = true,
+                note = null,
+            )
+        )
     }
 
     private fun probeDeviceUi(): DeviceUi {
@@ -243,11 +219,10 @@ class MainActivity : ComponentActivity() {
             screen = Screen.Swap
         }
         var modelsVersion by remember { mutableIntStateOf(0) }
-        var guidanceTier by remember { mutableStateOf(ModelPaths.guidanceTier(ctx)) }
         val device = remember(modelsVersion) { probeDeviceUi() }
-        val modelSections = remember(guidanceTier, modelsVersion) { buildModelSections(guidanceTier) }
-        val extraModelFiles = remember(guidanceTier, modelsVersion) {
-            ModelPaths.extraUploadedFiles(ctx, guidanceTier)
+        val modelSections = remember(modelsVersion) { buildModelSections() }
+        val extraModelFiles = remember(modelsVersion) {
+            ModelPaths.extraUploadedFiles(ctx)
         }
 
         // Source slots shared across Swap and Live
@@ -380,23 +355,6 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 status = msg
                 statusIsError = isError
-            }
-        }
-
-        fun shareBugReport() {
-            val installed = ModelPaths.dir(ctx).listFiles()
-                ?.filter { it.isFile && it.length() > 0L }
-                ?.map { "${it.name} (${it.length()} B)" }
-                .orEmpty()
-            val text = BugReport.compose(
-                context = ctx,
-                log = runLog,
-                device = "${device.backend} / ${device.tier}",
-                models = installed,
-                status = status,
-            )
-            BugReport.share(ctx, text)?.let { err ->
-                setStatusMsg(getString(R.string.status_share_failed, err), isError = true)
             }
         }
 
@@ -580,8 +538,13 @@ class MainActivity : ComponentActivity() {
                         soft.getPixels(px, 0, w, 0, 0, w, h)
                         val bgr = NativePipe.argbToBgr(px, w, h)
                         val tag = System.nanoTime()
-                        val thumb = Bitmap.createScaledBitmap(soft, 160, 160, true)
-                        PreviewEngine.SourceSlot(tag, bgr, w, h) to thumb
+                        val scaled = MediaHelpers.scaleKeepAspect(soft, 768)
+                        val thumb = if (scaled === soft) {
+                            soft.copy(Bitmap.Config.ARGB_8888, false)
+                        } else {
+                            scaled
+                        }
+                        Triple(PreviewEngine.SourceSlot(tag, bgr, w, h), thumb, tag)
                     } finally {
                         if (soft !== bmp) soft.recycle()
                         bmp.recycle()
@@ -591,7 +554,7 @@ class MainActivity : ComponentActivity() {
                     setStatusMsg(getString(R.string.status_cannot_read_source), isError = true)
                     return@launch
                 }
-                val (slot, thumb) = loaded
+                val (slot, thumb, tag) = loaded
                 if (!append) {
                     sourceSlots.clear()
                     sourceThumbs.clear()
@@ -599,7 +562,7 @@ class MainActivity : ComponentActivity() {
                 }
                 sourceSlots += slot
                 sourceThumbs += thumb
-                sourceTags += (slot.tag as Long)
+                sourceTags += tag
                 activeSource = sourceSlots.lastIndex
                 setStatusMsg("")
                 if (screen == Screen.Swap) schedulePreview(seekImmediate = true)
@@ -1866,7 +1829,6 @@ class MainActivity : ComponentActivity() {
                         BatchStatus.cancelled = true
                         setStatusMsg(getString(R.string.status_cancelling))
                     },
-                    onShareLog = { shareBugReport() },
                     onSave = {
                         val out = outputFile ?: return@SwapScreen
                         scope.launch {
@@ -2076,11 +2038,6 @@ class MainActivity : ComponentActivity() {
                     var downloadSource by remember { mutableStateOf(ModelDownload.loadSource(ctx)) }
                     SettingsScreen(
                         sections = modelSections,
-                        guidanceTier = guidanceTier,
-                        onSelectGuidanceTier = { selected ->
-                            ModelPaths.setGuidanceTier(ctx, selected)
-                            guidanceTier = selected
-                        },
                         downloadSource = downloadSource,
                         onSelectDownloadSource = { selected ->
                             ModelDownload.setSource(ctx, selected)
@@ -2099,7 +2056,6 @@ class MainActivity : ComponentActivity() {
                                 val res = ModelDownload.acquireModelFiles(
                                     context = ctx,
                                     fileNames = targets,
-                                    tierHint = guidanceTier,
                                 )
                                 modelsVersion++
                                 NativePipe.invalidateModelCache()
@@ -2149,7 +2105,6 @@ class MainActivity : ComponentActivity() {
                             if (on) ApiService.start(ctx, lan) else ApiService.stop(ctx)
                         },
                         onApiLan = { lan -> ApiService.setLan(ctx, lan) },
-                        onShareBugReport = { shareBugReport() },
                         darkTheme = darkTheme,
                         onSetTheme = onSetTheme,
                         modifier = Modifier.padding(innerPadding),

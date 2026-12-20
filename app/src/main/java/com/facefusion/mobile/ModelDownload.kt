@@ -10,31 +10,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import org.json.JSONTokener
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Local `.bin` / `.ncnn.*` upload & optional self-acquire download helper.
+ * Local `.onnx` model upload & optional self-acquire download helper.
  *
- * - Zero SHA-256 hash checks and zero expected byte-size rejections.
- * - Users can upload files from storage OR tap Download (per-model or all missing) to
- *   self-acquire `.bin` / `.ncnn.*` files from Hugging Face / hf-mirror.com.
- * - Missing files never block using the app's swap, live camera, or API features.
+ * Strictly accepts `.onnx` files only; any other extension is rejected.
  */
 object ModelDownload {
 
     const val SOURCE_HF = "hf"
     const val SOURCE_MIRROR = "mirror"
-    private const val BASE_HF = "https://huggingface.co/AbrahamPJ/facefusion-mobile-models/resolve/main/"
-    private const val BASE_MIRROR = "https://hf-mirror.com/AbrahamPJ/facefusion-mobile-models/resolve/main/"
     private const val PREFS = "model_download"
     private const val KEY_SOURCE = "source"
-    private val TIER_SUFFIX_REGEX = Regex("_(v\\d+[a-z0-9]*)\\.bin$", RegexOption.IGNORE_CASE)
 
     @Volatile private var source = SOURCE_HF
     @Volatile private var cancelRequested = false
@@ -63,15 +54,10 @@ object ModelDownload {
             .edit().putString(KEY_SOURCE, source).apply()
     }
 
-    fun activeBaseUrl(): String = if (source == SOURCE_MIRROR) BASE_MIRROR else BASE_HF
-
     fun cancel() {
         cancelRequested = true
     }
 
-    /**
-     * Queries a display filename for a SAF content URI, falling back safely if unavailable.
-     */
     fun displayName(context: Context, uri: Uri): String? {
         val queried = runCatching {
             context.contentResolver.query(
@@ -89,11 +75,8 @@ object ModelDownload {
     }
 
     /**
-     * Copies a single user-selected file into the app's models directory without any
-     * hash or size validation.
-     *
-     * When [targetFileName] is non-null (per-row upload), the uploaded stream is saved under
-     * that exact slot filename. Otherwise the source file's own display name is preserved.
+     * Copies a single user-selected `.onnx` file into the app's models directory.
+     * Rejects any file whose name does not end in `.onnx`.
      */
     fun importModelFile(
         context: Context,
@@ -105,11 +88,15 @@ object ModelDownload {
         progress = -1f
         downloadedBytes = 0L
         totalBytes = 0L
-        val chosenName = sanitizeFileName(
-            targetFileName?.takeIf { it.isNotBlank() }
-                ?: displayName(context, uri)
-                ?: "model_${System.currentTimeMillis()}.bin"
-        )
+        val pickedName = displayName(context, uri)
+        if (!pickedName.isNullOrBlank() && !ModelPaths.isOnnxFileName(pickedName)) {
+            error("Only .onnx files are allowed")
+        }
+        val rawChosen = targetFileName?.takeIf { it.isNotBlank() } ?: pickedName
+        if (rawChosen.isNullOrBlank() || !ModelPaths.isOnnxFileName(rawChosen)) {
+            error("Only .onnx files are allowed")
+        }
+        val chosenName = sanitizeFileName(rawChosen)
         currentName = chosenName
         val destDir = ModelPaths.dir(context)
         val tmp = File(destDir, "$chosenName.uploading")
@@ -145,8 +132,8 @@ object ModelDownload {
     }
 
     /**
-     * Copies multiple user-selected `.bin` / `.ncnn.*` files into [ModelPaths.dir] using their
-     * display filenames. Zero hash or expected byte-length checks are performed.
+     * Copies multiple user-selected `.onnx` files into [ModelPaths.dir].
+     * Non-`.onnx` selections are rejected and recorded in [ImportResult.failed].
      */
     fun importModelFiles(context: Context, uris: List<Uri>): ImportResult {
         val imported = mutableListOf<String>()
@@ -184,16 +171,18 @@ object ModelDownload {
     }
 
     /**
-     * Self-acquires one or more `.onnx`, `.bin`, or `.ncnn.*` model files from Hugging Face or
-     * hf-mirror.com into [ModelPaths.dir]. Performs zero SHA-256 hash or expected byte-size verification.
+     * Self-acquires one or more `.onnx` model files from Hugging Face or hf-mirror.com
+     * into [ModelPaths.dir]. Non-`.onnx` names are rejected.
      */
     suspend fun acquireModelFiles(
         context: Context,
         fileNames: List<String>,
-        tierHint: String? = null,
     ): ImportResult = withContext(Dispatchers.IO) {
-        val cleanNames = fileNames.map(::sanitizeFileName).distinct()
-        if (cleanNames.isEmpty()) return@withContext ImportResult(emptyList(), emptyList())
+        val requested = fileNames.map(::sanitizeFileName).distinct()
+        val cleanNames = requested.filter { ModelPaths.isOnnxFileName(it) }
+        val rejected = requested.filterNot { ModelPaths.isOnnxFileName(it) }
+            .map { "$it (only .onnx files are allowed)" }
+        if (cleanNames.isEmpty()) return@withContext ImportResult(emptyList(), rejected)
 
         cancelRequested = false
         running = true
@@ -203,14 +192,10 @@ object ModelDownload {
         totalBytes = 0L
 
         val imported = mutableListOf<String>()
-        val failed = mutableListOf<String>()
+        val failed = rejected.toMutableList()
         val destDir = ModelPaths.dir(context)
-        val baseUrl = activeBaseUrl()
 
         try {
-            val needBinManifest = cleanNames.any { !it.endsWith(".onnx", ignoreCase = true) }
-            val manifestPaths = if (needBinManifest) fetchManifestPathIndex(baseUrl) else emptyMap()
-
             for (name in cleanNames) {
                 if (cancelRequested) {
                     failed += "$name (cancelled)"
@@ -221,12 +206,7 @@ object ModelDownload {
                 downloadedBytes = 0L
                 totalBytes = 0L
 
-                val candidateUrls = if (name.endsWith(".onnx", ignoreCase = true)) {
-                    onnxCandidateUrls(name)
-                } else {
-                    candidateRelativePaths(name, tierHint, manifestPaths).map { baseUrl + it.trimStart('/') }
-                }
-                val res = downloadFirstAvailable(destDir, name, candidateUrls)
+                val res = downloadFirstAvailable(destDir, name, onnxCandidateUrls(name))
                 if (res.isSuccess) {
                     imported += name
                 } else {
@@ -246,84 +226,6 @@ object ModelDownload {
         }
 
         ImportResult(imported = imported, failed = failed)
-    }
-
-    private fun candidateRelativePaths(
-        fileName: String,
-        tierHint: String?,
-        manifestPaths: Map<String, String>,
-    ): List<String> {
-        val out = LinkedHashSet<String>()
-        manifestPaths[fileName]?.let { out += it.trimStart('/') }
-        if (fileName.endsWith(".ncnn.param", ignoreCase = true) ||
-            fileName.endsWith(".ncnn.bin", ignoreCase = true)
-        ) {
-            out += "ncnn/$fileName"
-            out += fileName
-        } else {
-            val suffixTier = TIER_SUFFIX_REGEX.find(fileName)?.groupValues?.getOrNull(1)
-            val tier = suffixTier ?: tierHint?.takeIf { it.isNotBlank() && it != ModelPaths.NCNN_TIER && it != ModelPaths.ONNX_TIER }
-            if (!tier.isNullOrBlank()) {
-                out += "$tier/$fileName"
-            }
-            out += fileName
-        }
-        return out.toList()
-    }
-
-    private fun fetchManifestPathIndex(baseUrl: String): Map<String, String> {
-        val map = HashMap<String, String>()
-        runCatching {
-            val conn = openRedirectedConnection("${baseUrl}manifest.json", connectMs = 10_000, readMs = 15_000)
-            try {
-                if (conn.responseCode in 200..299) {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    val parsed = JSONTokener(body).nextValue()
-                    collectManifestPaths(parsed, map)
-                }
-            } finally {
-                conn.disconnect()
-            }
-        }
-        return map
-    }
-
-    private fun collectManifestPaths(node: Any?, out: MutableMap<String, String>) {
-        when (node) {
-            is JSONObject -> {
-                val explicitPath = node.optString("path").takeIf { it.isNotBlank() }
-                    ?: node.optString("relpath").takeIf { it.isNotBlank() }
-                    ?: node.optString("url").takeIf { it.isNotBlank() }
-                    ?: node.optString("file").takeIf { it.isNotBlank() }
-                if (explicitPath != null && (explicitPath.endsWith(".bin") || explicitPath.endsWith(".ncnn.param"))) {
-                    val cleaned = explicitPath.substringAfter("resolve/main/").trimStart('/')
-                    val base = cleaned.substringAfterLast('/')
-                    if (base.isNotBlank()) out.putIfAbsent(base, cleaned)
-                }
-                val keys = node.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    val v = node.opt(k)
-                    if (k.endsWith(".bin") || k.endsWith(".ncnn.param")) {
-                        val base = k.substringAfterLast('/')
-                        if (base.isNotBlank()) out.putIfAbsent(base, k.trimStart('/'))
-                    }
-                    collectManifestPaths(v, out)
-                }
-            }
-            is JSONArray -> {
-                for (i in 0 until node.length()) {
-                    collectManifestPaths(node.opt(i), out)
-                }
-            }
-            is String -> {
-                if (node.endsWith(".bin") || node.endsWith(".ncnn.param")) {
-                    val cleaned = node.substringAfter("resolve/main/").trimStart('/')
-                    val base = cleaned.substringAfterLast('/')
-                    if (base.isNotBlank()) out.putIfAbsent(base, cleaned)
-                }
-            }
-        }
     }
 
     private fun downloadFirstAvailable(
@@ -412,7 +314,7 @@ object ModelDownload {
                 instanceFollowRedirects = false
                 connectTimeout = connectMs
                 readTimeout = readMs
-                setRequestProperty("User-Agent", "FaceCraft-Android/1.0")
+                setRequestProperty("User-Agent", "FaceSwapperAndroid/1.0")
             }
             val code = conn.responseCode
             if (code in listOf(
@@ -445,5 +347,5 @@ object ModelDownload {
 
     private fun sanitizeFileName(name: String): String =
         name.replace('/', '_').replace('\\', '_').replace("..", "_").trim()
-            .ifEmpty { "model_${System.currentTimeMillis()}.bin" }
+            .ifEmpty { "model_${System.currentTimeMillis()}.onnx" }
 }

@@ -55,7 +55,7 @@ class FrameSeeker private constructor(
 
             when (val outIx = decoder.dequeueOutputBuffer(info, TIMEOUT_US)) {
                 MediaCodec.INFO_TRY_AGAIN_LATER -> if (inputDone) return upright(best)
-                MediaCodec.INFO_OUTPUT_FORMAT_CHANGED, MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> {}
+                MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {}
                 else -> if (outIx >= 0) {
                     val eos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                     val reached = info.presentationTimeUs >= timeUs - SLACK_US

@@ -27,7 +27,7 @@
   Accept-Language rather than this.
 -->
 <resources>
-    <string name="app_name" translatable="false">FaceCraft</string>
+    <string name="app_name" translatable="false">Face Swapper Android</string>
 
     <!-- ==================================================== navigation and chrome -->
     <string name="nav_swap">Swap</string>
@@ -99,7 +99,6 @@
     <string name="swap_cancel">Cancel</string>
     <!-- %1$d done, %2$d total, %3$s frames per second, %4$d seconds remaining -->
     <string name="swap_progress">Frame %1$d / %2$d   %3$s fps   ETA %4$ds</string>
-    <string name="swap_share_bug_report">Share bug report</string>
     <string name="swap_save_to_gallery">Save to gallery</string>
     <string name="swap_saved_to_gallery">Saved to gallery</string>
     <string name="swap_share">Share</string>
@@ -271,12 +270,6 @@
     <string name="model_landmark_refiner">Landmark refiner</string>
 
     <!-- ==================================================== settings: device -->
-    <!-- Model set headings. %1$s is the tier or runtime name, never translated. -->
-    <string name="set_models_npu">NPU models (%1$s)</string>
-    <string name="set_models_gpu">GPU + CPU models</string>
-    <string name="set_models_inactive_note">Not in use on this phone right now. Kept so it can be deleted, or used again if you switch the runtime.</string>
-    <string name="set_models_rejected_note">This phone\'s NPU would not run this set, so the app moved to another one. It is safe to delete. What failed: %1$s</string>
-    <string name="set_models_rejected_unknown">not recorded</string>
     <string name="set_models_none">nothing installed</string>
 
     <string name="set_this_device">This device</string>
@@ -286,7 +279,6 @@
     <string name="set_runtime_cpu">CPU</string>
     <string name="set_runtime_none">none started</string>
     <string name="set_unknown_dash">-</string>
-    <string name="set_ncnn_note">This device has no Qualcomm NPU, so the swap runs on the GPU and CPU: expect roughly 13x the time per frame. The face enhancer and the content checker always run on the CPU here; on the GPU they are measurably wrong, not merely slower.</string>
     <string name="set_htp_unmeasured">The HTP could not be measured. The app falls back to the most permissive build, so this is not necessarily a failure to run.</string>
     <string name="set_hexagon_arch">Hexagon arch</string>
     <string name="set_vtcm">VTCM</string>
@@ -295,8 +287,6 @@
     <string name="set_fp16_yes">supported</string>
     <string name="set_fp16_no">not supported</string>
     <string name="set_fp16_unknown">could not be measured</string>
-    <string name="set_context_binaries">Context binaries</string>
-    <string name="set_supported_devices">Supported devices</string>
     <string name="set_in_use">in use</string>
 
     <!-- ==================================================== settings: runtime override -->
@@ -307,8 +297,8 @@
     <string name="set_runtime_auto">Automatic</string>
     <string name="set_runtime_force_npu">NPU</string>
     <string name="set_runtime_force_gpu">GPU + CPU</string>
-    <!-- %1$s is "qnn" or "ncnn", which are not translated -->
-    <string name="set_runtime_forced">Forced to %1$s. A testing control: it restarts the pipeline, and the other runtime\'s models are a separate download.</string>
+    <!-- %1$s is "onnx", which is not translated -->
+    <string name="set_runtime_forced">Forced to %1$s. A testing control: it restarts the pipeline.</string>
 
     <!-- ==================================================== settings: remote API -->
     <string name="set_remote_api">Remote API</string>
@@ -329,26 +319,11 @@
     <string name="set_about">About</string>
     <!-- %1$s is the version name, %2$d the version code -->
     <string name="set_about_version">Version %1$s (build %2$d)</string>
-    <string name="set_about_body">ff-android is an independent, offline port of FaceFusion\'s default face-swap path to the Qualcomm Hexagon NPU. It is not affiliated with or endorsed by the FaceFusion project. The pipeline, the models, the option names, defaults and ranges are all FaceFusion\'s.</string>
+    <string name="set_about_body">Face Swapper Android is an independent, offline Android face-swap app inspired by FaceFusion\'s workflow. It is not affiliated with or endorsed by the FaceFusion project. It supports .onnx models on-device along with the built-in offline face mesh pipeline.\n\nThis project was built with Google AI Studio.</string>
     <string name="set_about_author">FaceFusion is created by Henry Ruhs.</string>
-    <string name="set_link_project">This project on GitHub</string>
     <string name="set_link_upstream">FaceFusion (original) on GitHub</string>
     <string name="set_link_licence">Upstream licence (OpenRAIL-AS)</string>
-    <string name="set_licence_note">Model licences differ and are not all permissive: yoloface_8n is GPL-3.0, arcface_w600k_r50 and inswapper_128 are non-commercial, and hyperswap_1a_256 is ResearchRAIL.</string>
-    <string name="set_support">Support</string>
-    <string name="set_support_body">ff-android is free, and I build it on my own. I pay for development out of my own pocket: Claude Code and the hardware the models are converted and tested on are expensive. A donation really helps me keep development moving at a fast pace. Thank you!</string>
-    <string name="set_support_coffee">Buy me a coffee</string>
-    <string name="set_support_more">My other projects</string>
-    <string name="set_support_nightmare">Image and video generation on the phone\'s NPU, offline, built from nodes.</string>
-    <string name="set_support_npuforge">Convert an SD 1.5 or SDXL checkpoint for the NPU on the phone itself, no PC.</string>
-
-    <!-- Chip tiers. The tier names and the chip names are identifiers: translate the
-         prose around them, never "SM8750", "Snapdragon" or "VTCM". -->
-    <string name="tier_v68">Snapdragon 888 and older (v68), 8 Gen 1 (v69), or any part with under 8 MB VTCM</string>
-    <string name="tier_v73">8 Gen 2 (v73), 8 Gen 3 (v75), and v79 parts other than SM8750</string>
-    <string name="tier_v79">Snapdragon 8 Elite (SM8750)</string>
-    <string name="tier_v81">Snapdragon 8 Elite Gen 5 (v81) and newer</string>
-    <string name="tier_v81s97">Snapdragon 8 Gen 5 (SM8845)</string>
+    <string name="set_licence_note">Model licences differ and are not all permissive: arcface_w600k_r50 and inswapper_128 are non-commercial, and hyperswap_1a_256 is ResearchRAIL.</string>
 
     <!-- ==================================================== download notification -->
     <string name="notif_channel_name">Model download</string>
@@ -364,14 +339,7 @@
     <string name="notif_cancel">Cancel</string>
     <string name="notif_ready_text">The face models are on this device.</string>
 
-    <!-- ==================================================== bug report -->
-    <string name="set_bug_report">Bug report</string>
-    <string name="set_bug_report_body">Sends the app version, your device, which models are installed and the run log. No photos or videos, and nothing is sent anywhere until you choose an app to send it with.</string>
-    <string name="set_bug_report_button">Share bug report</string>
-
     <!-- ==================================================== status line -->
-    <!-- %1$s is a system error, which is not translated -->
-    <string name="status_share_failed">Could not share the report: %1$s</string>
     <string name="status_cancelling">Cancelling…</string>
     <string name="status_cancelled">Cancelled</string>
     <string name="status_loading_models">Loading models…</string>
@@ -393,14 +361,14 @@
     <!-- %1$s is an underlying error message, which is not translated -->
     <string name="status_cannot_read_video">Cannot read video: %1$s</string>
     <string name="status_cannot_read_image">Cannot read image</string>
-    <string name="status_saved_movies">Saved to Movies/FaceCraft</string>
-    <string name="status_saved_pictures">Saved to Pictures/FaceCraft</string>
-    <!-- %1$s is a gallery path like "Pictures/FaceCraft/name.png" -->
+    <string name="status_saved_movies">Saved to Movies/Face Swapper Android</string>
+    <string name="status_saved_pictures">Saved to Pictures/Face Swapper Android</string>
+    <!-- %1$s is a gallery path like "Pictures/Face Swapper Android/name.png" -->
     <string name="toast_saved_to">Saved to %1$s</string>
     <string name="toast_models_ready">Models ready</string>
     <string name="toast_download_done">Download complete</string>
     <string name="toast_download_failed">Download failed: %1$s</string>
-    <string name="status_frame_saved">Frame saved to Pictures/FaceCraft</string>
+    <string name="status_frame_saved">Frame saved to Pictures/Face Swapper Android</string>
     <!-- %1$s is an underlying error message, which is not translated -->
     <string name="status_save_failed">Save failed: %1$s</string>
     <string name="status_save_frame_failed">Save frame failed: %1$s</string>
@@ -459,7 +427,7 @@
     <string name="status_batch_already_queued">Those clips are already in the queue.</string>
     <string name="batch_autosave">Save each clip to the gallery as it finishes</string>
     <string name="batch_output_of">Clip %1$d of %2$d, swipe to change</string>
-    <string name="swap_autosaved_to_gallery">Saved to Movies/FaceCraft automatically.</string>
+    <string name="swap_autosaved_to_gallery">Saved to Movies/Face Swapper Android automatically.</string>
     <string name="swap_batch_add">Add more clips (batch)</string>
     <string name="swap_batch_add_more">Add more clips</string>
     <string name="status_faces_found">%1$d faces found. Tap the lips button, then a face, to choose who gets the lip sync.</string>
@@ -627,17 +595,15 @@ Turning it off runs your own Swap settings instead. This is experimental: the en
     <!-- ==================================== model upload & self-fetch guidance -->
     <string name="set_upload">Upload</string>
     <string name="set_replace">Replace</string>
-    <string name="set_upload_bulk">Upload model files</string>
+    <string name="set_upload_bulk">Upload .onnx files</string>
     <string name="set_upload_multi_slot">Upload files</string>
-    <string name="set_models_guide_title">Fetch &amp; upload neural models</string>
-    <string name="set_models_guide_body">Download or upload .onnx neural models (HyperSwap, ArcFace, GPEN, BiSeNet) for full neural synthesis, or use the built-in offline 468-point 3D Face Mesh, Neural Selfie Segmentation, and Laplacian Pyramid engine with zero downloads.</string>
-    <string name="set_models_tier_picker">Target format / tier</string>
-    <string name="set_models_tier_hint">Choose onnx for runnable on-device neural networks (.onnx), or QNN/NCNN tiers to store those package files.</string>
+    <string name="set_models_guide_title">Fetch &amp; upload ONNX models</string>
+    <string name="set_models_guide_body">Only .onnx neural model files are supported (HyperSwap, ArcFace, CodeFormer, GFPGAN, GPEN, BiSeNet). Download or upload .onnx files for neural synthesis, or use the built-in offline 468-point 3D Face Mesh, Neural Selfie Segmentation, and Laplacian Pyramid engine with zero downloads.</string>
     <string name="set_models_dir_label">Storage folder</string>
-    <string name="set_models_missing_to_fetch">%1$d file(s) not on disk — offline 3D mesh + segmentation ready</string>
-    <string name="set_models_all_present">All listed files are on disk</string>
-    <string name="set_models_extra_title">Other uploaded files</string>
-    <string name="set_models_extra_note">Files uploaded with custom names in the models folder.</string>
+    <string name="set_models_missing_to_fetch">%1$d .onnx file(s) not on disk — offline 3D mesh + segmentation ready</string>
+    <string name="set_models_all_present">All listed .onnx files are on disk</string>
+    <string name="set_models_extra_title">Other uploaded .onnx files</string>
+    <string name="set_models_extra_note">Additional .onnx files stored in the models folder.</string>
     <string name="set_models_expected_files">Fetch: %1$s</string>
     <string name="set_models_ready_status">On disk</string>
     <string name="set_models_missing_status">Not on disk (download or upload if desired)</string>

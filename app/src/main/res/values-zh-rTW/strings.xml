@@ -67,7 +67,6 @@
     <string name="swap_action">開始換臉</string>
     <string name="swap_cancel">取消</string>
     <string name="swap_progress">第 %1$d / %2$d 格   %3$s fps   剩餘 %4$d 秒</string>
-    <string name="swap_share_bug_report">分享錯誤報告</string>
     <string name="swap_save_to_gallery">儲存至相簿</string>
     <string name="swap_saved_to_gallery">已儲存至相簿</string>
     <string name="swap_share">分享</string>
@@ -175,11 +174,6 @@
     <string name="model_lip_syncer_256">口型同步 256</string>
     <string name="model_landmark_refiner">關鍵點細化</string>
 
-    <string name="set_models_npu">NPU 模型 (%1$s)</string>
-    <string name="set_models_gpu">GPU + CPU 模型</string>
-    <string name="set_models_inactive_note">這支手機目前沒有使用它們。保留在此以便刪除，或在切換執行方式後重新使用。</string>
-    <string name="set_models_rejected_note">此手機的 NPU 無法執行這套模型，應用程式已改用另一套。可以放心刪除。失敗原因：%1$s</string>
-    <string name="set_models_rejected_unknown">未記錄</string>
     <string name="set_models_none">未安裝</string>
 
     <string name="set_this_device">本機</string>
@@ -189,7 +183,6 @@
     <string name="set_runtime_cpu">CPU</string>
     <string name="set_runtime_none">未啟動</string>
     <string name="set_unknown_dash">-</string>
-    <string name="set_ncnn_note">此裝置沒有高通 NPU，因此換臉在 GPU 與 CPU 上執行：每格耗時約為原本的 13 倍。人臉增強與內容檢查在這裡一律使用 CPU ， 在 GPU 上它們的結果是錯的，而不只是比較慢。</string>
     <string name="set_htp_unmeasured">無法測量 HTP。應用程式會退回相容性最好的版本，因此這不一定表示無法執行。</string>
     <string name="set_hexagon_arch">Hexagon 架構</string>
     <string name="set_vtcm">VTCM</string>
@@ -198,8 +191,6 @@
     <string name="set_fp16_yes">支援</string>
     <string name="set_fp16_no">不支援</string>
     <string name="set_fp16_unknown">無法測量</string>
-    <string name="set_context_binaries">內容二進位檔</string>
-    <string name="set_supported_devices">支援的裝置</string>
     <string name="set_in_use">使用中</string>
 
     <string name="set_runtime_override_note">本機有 Hexagon NPU 並正在使用它。強制走 GPU/CPU 路徑可以看到沒有高通 NPU 的裝置是什麼表現 ， 它需要另一套模型，而且慢得多。</string>
@@ -221,24 +212,12 @@
     <string name="set_api_failed">無法啟動：%1$s</string>
 
     <string name="set_about">關於</string>
-    <string name="set_about_body">ff-android 是 FaceFusion 預設換臉流程在高通 Hexagon NPU 上的獨立離線移植版，與 FaceFusion 專案無關聯，也未獲其認可。處理流程、模型，以及各選項的名稱、預設值與範圍都來自 FaceFusion。</string>
+    <string name="set_about_body">Face Swapper Android 是一款受 FaceFusion 流程啟發的獨立離線 Android 換臉應用程式，與 FaceFusion 專案無關聯，也未獲其認可。支援在裝置上使用 .onnx 模型以及內建離線人臉網格流程。\n\n本專案使用 Google AI Studio 建置。</string>
     <string name="set_about_author">FaceFusion 由 Henry Ruhs 建立。</string>
-    <string name="set_link_project">本專案的 GitHub 頁面</string>
     <string name="set_link_upstream">FaceFusion（原專案）的 GitHub 頁面</string>
     <string name="set_link_licence">上游授權條款（OpenRAIL-AS）</string>
-    <string name="set_licence_note">各模型的授權條款並不相同，也不全是寬鬆授權：yoloface_8n 為 GPL-3.0，arcface_w600k_r50 與 inswapper_128 為非商業用途，hyperswap_1a_256 為 ResearchRAIL。</string>
-    <string name="set_support">支持</string>
-    <string name="set_support_body">ff-android 是免費的，由我一個人開發。開發費用由我自己負擔：Claude Code 以及用於轉換、測試模型的硬體都很昂貴。您的捐助能幫助我保持快速開發。謝謝！</string>
-    <string name="set_support_coffee">請我喝杯咖啡</string>
-    <string name="set_support_more">我的其他專案</string>
-    <string name="set_support_nightmare">在手機 NPU 上離線生成圖片與影片，用節點搭建流程。</string>
-    <string name="set_support_npuforge">在手機上直接把 SD 1.5 或 SDXL 檢查點轉換為 NPU 模型，無需電腦。</string>
+    <string name="set_licence_note">各模型的授權條款並不相同，也不全是寬鬆授權：arcface_w600k_r50 與 inswapper_128 為非商業用途，hyperswap_1a_256 為 ResearchRAIL。</string>
 
-    <string name="tier_v68">Snapdragon 888 及更早 (v68)、8 Gen 1 (v69)，或 VTCM 小於 8 MB 的晶片</string>
-    <string name="tier_v73">8 Gen 2 (v73)、8 Gen 3 (v75)，以及 SM8750 以外的 v79 晶片</string>
-    <string name="tier_v79">Snapdragon 8 Elite (SM8750)</string>
-    <string name="tier_v81">Snapdragon 8 Elite Gen 5 (v81) 及更新</string>
-    <string name="tier_v81s97">Snapdragon 8 Gen 5 (SM8845)</string>
 
     <string name="notif_channel_name">模型下載</string>
     <string name="notif_channel_desc">下載 NPU 模型時的進度</string>
@@ -251,11 +230,7 @@
     <string name="notif_cancel">取消</string>
     <string name="notif_ready_text">人臉模型已在此裝置上。</string>
 
-    <string name="set_bug_report">錯誤報告</string>
-    <string name="set_bug_report_body">會傳送應用程式版本、你的裝置資訊、已安裝的模型與執行紀錄。不包含任何相片或影片，而且在你選擇傳送方式之前不會送到任何地方。</string>
-    <string name="set_bug_report_button">分享錯誤報告</string>
 
-    <string name="status_share_failed">無法分享報告：%1$s</string>
     <string name="status_cancelling">正在取消…</string>
     <string name="status_cancelled">已取消</string>
     <string name="status_loading_models">正在載入模型…</string>
@@ -270,13 +245,13 @@
     <string name="status_target_ready_image">目標已就緒：%1$d x %2$d</string>
     <string name="status_cannot_read_video">無法讀取影片：%1$s</string>
     <string name="status_cannot_read_image">無法讀取圖片</string>
-    <string name="status_saved_movies">已儲存至 Movies/FaceCraft</string>
-    <string name="status_saved_pictures">已儲存至 Pictures/FaceCraft</string>
+    <string name="status_saved_movies">已儲存至 Movies/Face Swapper Android</string>
+    <string name="status_saved_pictures">已儲存至 Pictures/Face Swapper Android</string>
     <string name="toast_saved_to">已儲存至 %1$s</string>
     <string name="toast_models_ready">模型已就緒</string>
     <string name="toast_download_done">下載完成</string>
     <string name="toast_download_failed">下載失敗：%1$s</string>
-    <string name="status_frame_saved">該格已儲存至 Pictures/FaceCraft</string>
+    <string name="status_frame_saved">該格已儲存至 Pictures/Face Swapper Android</string>
     <string name="status_save_failed">儲存失敗：%1$s</string>
     <string name="status_save_frame_failed">儲存該格失敗：%1$s</string>
     <string name="status_save_first">請先儲存至相簿，然後再分享</string>
@@ -406,7 +381,7 @@
     <string name="status_reference_warming">正在準備預覽，請稍後再次點按該臉孔。</string>
     <string name="batch_autosave">每個片段完成後立即儲存到相簿</string>
     <string name="batch_output_of">第 %1$d / %2$d 個片段，滑動切換</string>
-    <string name="swap_autosaved_to_gallery">已自動儲存到 Movies/FaceCraft。</string>
+    <string name="swap_autosaved_to_gallery">已自動儲存到 Movies/Face Swapper Android。</string>
     <string name="batch_delete_title">刪除該片段？</string>
     <string name="batch_delete_body">%1$s 有一個尚未儲存到相簿的成品影片。刪除片段會一併刪除它。</string>
     <string name="batch_delete_confirm">刪除</string>

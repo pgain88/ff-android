@@ -70,7 +70,6 @@
     <string name="swap_action">Заменить</string>
     <string name="swap_cancel">Отмена</string>
     <string name="swap_progress">Кадр %1$d / %2$d   %3$s fps   осталось %4$d с</string>
-    <string name="swap_share_bug_report">Отправить отчёт об ошибке</string>
     <string name="swap_save_to_gallery">Сохранить в галерею</string>
     <string name="swap_saved_to_gallery">Сохранено в галерею</string>
     <string name="swap_share">Поделиться</string>
@@ -180,11 +179,6 @@
     <string name="model_lip_syncer_256">Синхронизация губ 256</string>
     <string name="model_landmark_refiner">Уточнение лендмарок</string>
 
-    <string name="set_models_npu">Модели NPU (%1$s)</string>
-    <string name="set_models_gpu">Модели GPU + CPU</string>
-    <string name="set_models_inactive_note">Сейчас на этом телефоне не используются. Оставлены, чтобы их можно было удалить или снова задействовать при смене среды выполнения.</string>
-    <string name="set_models_rejected_note">NPU этого телефона не смог запустить этот набор, поэтому приложение перешло на другой. Его можно удалить. Что не сработало: %1$s</string>
-    <string name="set_models_rejected_unknown">не записано</string>
     <string name="set_models_none">ничего не установлено</string>
     <string name="set_this_device">Это устройство</string>
     <string name="set_runtime">Среда выполнения</string>
@@ -193,7 +187,6 @@
     <string name="set_runtime_cpu">CPU</string>
     <string name="set_runtime_none">ничего не запустилось</string>
     <string name="set_unknown_dash">-</string>
-    <string name="set_ncnn_note">На этом устройстве нет NPU Qualcomm, поэтому замена выполняется на GPU и CPU: ожидайте примерно в 13 раз больше времени на кадр. Улучшение лица и проверка контента здесь всегда идут на CPU; на GPU они дают измеримо неверный результат, а не просто работают медленнее.</string>
     <string name="set_htp_unmeasured">HTP не удалось измерить. Приложение откатывается к самой нетребовательной сборке, так что это не обязательно означает, что запуск не удастся.</string>
     <string name="set_hexagon_arch">Архитектура Hexagon</string>
     <string name="set_vtcm">VTCM</string>
@@ -202,8 +195,6 @@
     <string name="set_fp16_yes">поддерживается</string>
     <string name="set_fp16_no">не поддерживается</string>
     <string name="set_fp16_unknown">не удалось измерить</string>
-    <string name="set_context_binaries">Контекстные бинарники</string>
-    <string name="set_supported_devices">Поддерживаемые устройства</string>
     <string name="set_in_use">используется</string>
     <string name="set_runtime_override_note">В этом телефоне есть Hexagon NPU, и он используется. Принудительный путь GPU/CPU показывает, как работает устройство не на Qualcomm; ему нужен собственный набор моделей, и он значительно медленнее.</string>
     <string name="set_runtime_pinned_note">Среда выполнения закреплена вручную, а не выбрана для этого телефона. «Автоматически» вернёт всё как было: NPU там, где он есть, GPU и CPU там, где его нет.</string>
@@ -224,24 +215,12 @@
     <string name="set_api_failed">Не удалось запустить: %1$s</string>
 
     <string name="set_about">О приложении</string>
-    <string name="set_about_body">ff-android: независимый офлайн-порт стандартного пути замены лиц FaceFusion на Qualcomm Hexagon NPU. Он не связан с проектом FaceFusion и не одобрен им. Конвейер, модели, названия параметров, значения по умолчанию и диапазоны: всё из FaceFusion.</string>
+    <string name="set_about_body">Face Swapper Android: независимое офлайн-приложение для замены лиц на Android, вдохновлённое FaceFusion. Не связано с проектом FaceFusion и не одобрено им. Поддерживает модели .onnx на устройстве и встроенный офлайн-конвейер face mesh.\n\nЭтот проект создан с помощью Google AI Studio.</string>
     <string name="set_about_author">FaceFusion создан Henry Ruhs.</string>
-    <string name="set_link_project">Этот проект на GitHub</string>
     <string name="set_link_upstream">FaceFusion (оригинал) на GitHub</string>
     <string name="set_link_licence">Лицензия оригинала (OpenRAIL-AS)</string>
-    <string name="set_licence_note">Лицензии моделей различаются и не все разрешительные: yoloface_8n: GPL-3.0, arcface_w600k_r50 и inswapper_128: некоммерческие, а hyperswap_1a_256: ResearchRAIL.</string>
-    <string name="set_support">Поддержка</string>
-    <string name="set_support_body">ff-android бесплатен, и я делаю его один. Разработку я оплачиваю из своего кармана: Claude Code и оборудование, на котором конвертируются и тестируются модели, стоят дорого. Пожертвование очень помогает мне развивать приложение быстро. Спасибо!</string>
-    <string name="set_support_coffee">Угостить кофе</string>
-    <string name="set_support_more">Другие мои проекты</string>
-    <string name="set_support_nightmare">Офлайн-генерация изображений и видео на NPU телефона, из узлов.</string>
-    <string name="set_support_npuforge">Конвертирует чекпоинт SD 1.5 или SDXL для NPU прямо на телефоне, без ПК.</string>
+    <string name="set_licence_note">Лицензии моделей различаются и не все разрешительные: arcface_w600k_r50 и inswapper_128: некоммерческие, а hyperswap_1a_256: ResearchRAIL.</string>
 
-    <string name="tier_v68">Snapdragon 888 и старее (v68), 8 Gen 1 (v69) или любой чип с VTCM меньше 8 МБ</string>
-    <string name="tier_v73">8 Gen 2 (v73), 8 Gen 3 (v75) и чипы v79, кроме SM8750</string>
-    <string name="tier_v79">Snapdragon 8 Elite (SM8750)</string>
-    <string name="tier_v81">Snapdragon 8 Elite Gen 5 (v81) и новее</string>
-    <string name="tier_v81s97">Snapdragon 8 Gen 5 (SM8845)</string>
 
     <string name="notif_channel_name">Загрузка моделей</string>
     <string name="notif_channel_desc">Ход загрузки моделей NPU</string>
@@ -254,10 +233,6 @@
     <string name="notif_cancel">Отмена</string>
     <string name="notif_ready_text">Модели лиц загружены на это устройство.</string>
 
-    <string name="set_bug_report">Отчёт об ошибке</string>
-    <string name="set_bug_report_body">Отправляет версию приложения, ваше устройство, список установленных моделей и журнал запуска. Ни фото, ни видео; и ничего никуда не отправляется, пока вы не выберете приложение для отправки.</string>
-    <string name="set_bug_report_button">Отправить отчёт об ошибке</string>
-    <string name="status_share_failed">Не удалось отправить отчёт: %1$s</string>
 
     <string name="status_cancelling">Отмена…</string>
     <string name="status_cancelled">Отменено</string>
@@ -273,13 +248,13 @@
     <string name="status_target_ready_image">Цель готова: %1$d x %2$d</string>
     <string name="status_cannot_read_video">Не удалось прочитать видео: %1$s</string>
     <string name="status_cannot_read_image">Не удалось прочитать изображение</string>
-    <string name="status_saved_movies">Сохранено в Movies/FaceCraft</string>
-    <string name="status_saved_pictures">Сохранено в Pictures/FaceCraft</string>
+    <string name="status_saved_movies">Сохранено в Movies/Face Swapper Android</string>
+    <string name="status_saved_pictures">Сохранено в Pictures/Face Swapper Android</string>
     <string name="toast_saved_to">Сохранено в %1$s</string>
     <string name="toast_models_ready">Модели готовы</string>
     <string name="toast_download_done">Загрузка завершена</string>
     <string name="toast_download_failed">Ошибка загрузки: %1$s</string>
-    <string name="status_frame_saved">Кадр сохранён в Pictures/FaceCraft</string>
+    <string name="status_frame_saved">Кадр сохранён в Pictures/Face Swapper Android</string>
     <string name="status_save_failed">Не удалось сохранить: %1$s</string>
     <string name="status_save_frame_failed">Не удалось сохранить кадр: %1$s</string>
     <string name="status_save_first">Сначала сохраните в галерею, затем поделитесь</string>
@@ -389,7 +364,7 @@
     <string name="status_reference_warming">Готовится предпросмотр. Нажмите на лицо ещё раз через мгновение.</string>
     <string name="batch_autosave">Сохранять каждый клип в галерею сразу</string>
     <string name="batch_output_of">Клип %1$d из %2$d, проведите пальцем</string>
-    <string name="swap_autosaved_to_gallery">Автоматически сохранено в Movies/FaceCraft.</string>
+    <string name="swap_autosaved_to_gallery">Автоматически сохранено в Movies/Face Swapper Android.</string>
     <string name="batch_delete_title">Удалить этот клип?</string>
     <string name="batch_delete_body">У «%1$s» есть готовое видео, которого нет в галерее. Удаление клипа удалит и его.</string>
     <string name="batch_delete_confirm">Удалить</string>

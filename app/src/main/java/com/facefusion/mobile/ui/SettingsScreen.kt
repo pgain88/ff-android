@@ -1,14 +1,12 @@
 package com.facefusion.mobile.ui
 
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,7 +23,6 @@ import androidx.compose.ui.unit.sp
 import com.facefusion.mobile.ApiService
 import com.facefusion.mobile.BuildConfig
 import com.facefusion.mobile.ModelDownload
-import com.facefusion.mobile.ModelPaths
 import com.facefusion.mobile.R
 import java.io.File
 
@@ -68,8 +65,6 @@ private fun mb(bytes: Long) = "%.1f MB".format(bytes / 1048576.0)
 @Composable
 fun SettingsScreen(
     sections: List<ModelSection>,
-    guidanceTier: String,
-    onSelectGuidanceTier: (String) -> Unit,
     downloadSource: String,
     onSelectDownloadSource: (String) -> Unit,
     extraFiles: List<File>,
@@ -83,7 +78,6 @@ fun SettingsScreen(
     onDeleteExtraFile: (String) -> Unit,
     onApiToggle: (on: Boolean, lan: Boolean) -> Unit,
     onApiLan: (Boolean) -> Unit,
-    onShareBugReport: () -> Unit,
     darkTheme: Boolean? = null,
     onSetTheme: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -92,7 +86,7 @@ fun SettingsScreen(
     var tab by rememberSaveable { mutableStateOf(0) }
 
     Column(modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = tab) {
+        PrimaryTabRow(selectedTabIndex = tab) {
             listOf(
                 R.string.set_tab_models,
                 R.string.set_tab_device,
@@ -270,35 +264,6 @@ fun SettingsScreen(
                     }
                 }
 
-                Caption(stringResource(R.string.set_models_tier_picker))
-                Card(Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.set_models_tier_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ModelPaths.ALL_TIERS.forEach { tierValue ->
-                                FilterChip(
-                                    selected = guidanceTier == tierValue,
-                                    onClick = { onSelectGuidanceTier(tierValue) },
-                                    label = { Text(tierValue, fontFamily = FontFamily.Monospace) },
-                                    modifier = Modifier.testTag("tier_chip_$tierValue"),
-                                )
-                            }
-                        }
-                    }
-                }
-
                 val modelCard: @Composable (List<ModelRow>, Boolean) -> Unit = { rows, allowUpload ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 4.dp)) {
@@ -405,12 +370,14 @@ fun SettingsScreen(
                     } else {
                         var open by rememberSaveable(section.title) { mutableStateOf(false) }
                         Accordion(section.title, summary, open, { open = !open }) {
-                            Text(
-                                section.note ?: stringResource(R.string.set_models_inactive_note),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(8.dp))
+                            section.note?.let { note ->
+                                Text(
+                                    note,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                            }
                             modelCard(section.rows, true)
                         }
                     }
@@ -525,55 +492,6 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        InfoRow(
-                            stringResource(R.string.set_context_binaries),
-                            guidanceTier,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-
-                Caption(stringResource(R.string.set_supported_devices))
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(vertical = 4.dp)) {
-                        TIERS.forEachIndexed { i, (tier, chipsRes) ->
-                            val chips = stringResource(chipsRes)
-                            if (i > 0) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
-                            val active = tier == guidanceTier
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    tier,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (active) MaterialTheme.colorScheme.onSurface
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.width(64.dp),
-                                )
-                                Text(
-                                    chips,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontSize = 11.sp,
-                                    color = if (active) MaterialTheme.colorScheme.onSurface
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (active) {
-                                    Text(
-                                        stringResource(R.string.set_in_use),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -663,29 +581,6 @@ fun SettingsScreen(
             }
 
             if (tab == 3) {
-                Caption(stringResource(R.string.set_bug_report))
-                Card(Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.set_bug_report_body),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        OutlinedButton(
-                            onClick = onShareBugReport,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_share_bug_report_button"),
-                        ) {
-                            Text(stringResource(R.string.set_bug_report_button))
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-
                 Caption(stringResource(R.string.set_about))
                 val uris = LocalUriHandler.current
                 Card(Modifier.fillMaxWidth()) {
@@ -711,10 +606,6 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         OutlinedButton(
-                            onClick = { uris.openUri("https://github.com/AbrahamPaulJ/ff-android") },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(stringResource(R.string.set_link_project)) }
-                        OutlinedButton(
                             onClick = { uris.openUri("https://github.com/facefusion/facefusion") },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(stringResource(R.string.set_link_upstream)) }
@@ -730,64 +621,6 @@ fun SettingsScreen(
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-
-                Caption(stringResource(R.string.set_support))
-                Card(Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.set_support_body),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Button(
-                            onClick = { uris.openUri("https://buymeacoffee.com/abrahampaulj") },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(
-                                Icons.Filled.Favorite,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.set_support_coffee))
-                        }
-                        Text(
-                            stringResource(R.string.set_support_more),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                        for ((name, body, url) in listOf(
-                            Triple(
-                                "Nightmare Mobile",
-                                R.string.set_support_nightmare,
-                                "https://github.com/AbrahamPaulJ/nightmare-mobile",
-                            ),
-                            Triple(
-                                "npuforge",
-                                R.string.set_support_npuforge,
-                                "https://github.com/AbrahamPaulJ/npuforge",
-                            ),
-                        )) {
-                            OutlinedCard(
-                                onClick = { uris.openUri(url) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                    Text(name, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        stringResource(body),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -840,11 +673,3 @@ private fun InfoRow(label: String, value: String) {
         )
     }
 }
-
-private val TIERS = listOf(
-    "v68" to R.string.tier_v68,
-    "v73" to R.string.tier_v73,
-    "v79" to R.string.tier_v79,
-    "v81" to R.string.tier_v81,
-    "v81s97" to R.string.tier_v81s97,
-)

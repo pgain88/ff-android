@@ -81,7 +81,7 @@ class ApiService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("FaceCraft API is running")
+            .setContentTitle("Face Swapper Android API is running")
             .setContentText(text)
             .setOngoing(true)
             .setContentIntent(open)

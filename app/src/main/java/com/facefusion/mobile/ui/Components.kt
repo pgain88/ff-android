@@ -39,6 +39,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -73,11 +75,13 @@ fun AppMark(size: Dp = 30.dp, modifier: Modifier = Modifier) {
 fun Wordmark(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onBackground) {
     Text(
         buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("ff") }
-            withStyle(SpanStyle(fontWeight = FontWeight.Light)) { append("-android") }
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Face Swapper") }
+            withStyle(SpanStyle(fontWeight = FontWeight.Light)) { append(" Android") }
         },
         style = WordmarkStyle,
         color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
 }
@@ -112,7 +116,7 @@ fun Caption(text: String, modifier: Modifier = Modifier, singleLine: Boolean = f
 
 @Stable
 class ZoomState {
-    var scale by mutableStateOf(1f)
+    var scale by mutableFloatStateOf(1f)
         private set
     var offset by mutableStateOf(Offset.Zero)
         private set
@@ -124,8 +128,40 @@ class ZoomState {
         offset = Offset.Zero
     }
 
+    fun zoomBy(factor: Float, boxW: Float, boxH: Float) {
+        val next = (scale * factor).coerceIn(1f, 6f)
+        if (next <= 1.01f) {
+            reset()
+            return
+        }
+        val ratio = next / scale
+        val maxX = (next - 1f) * boxW / 2f
+        val maxY = (next - 1f) * boxH / 2f
+        val moved = offset * ratio
+        scale = next
+        offset = Offset(moved.x.coerceIn(-maxX, maxX), moved.y.coerceIn(-maxY, maxY))
+    }
+
+    fun toggleZoom(tap: Offset, boxW: Float, boxH: Float, targetScale: Float = 2.5f) {
+        if (zoomed) {
+            reset()
+            return
+        }
+        val next = targetScale.coerceIn(1f, 6f)
+        val maxX = (next - 1f) * boxW / 2f
+        val maxY = (next - 1f) * boxH / 2f
+        val dx = (boxW / 2f - tap.x) * (next - 1f)
+        val dy = (boxH / 2f - tap.y) * (next - 1f)
+        scale = next
+        offset = Offset(dx.coerceIn(-maxX, maxX), dy.coerceIn(-maxY, maxY))
+    }
+
     fun transform(zoomChange: Float, panChange: Offset, boxW: Float, boxH: Float) {
         val next = (scale * zoomChange).coerceIn(1f, 6f)
+        if (next <= 1.01f) {
+            reset()
+            return
+        }
         val maxX = (next - 1f) * boxW / 2f
         val maxY = (next - 1f) * boxH / 2f
         val moved = offset * (next / scale) + panChange
@@ -174,12 +210,18 @@ fun PreviewPane(
                 )
             }
         }
+        var boxW by remember { mutableFloatStateOf(0f) }
+        var boxH by remember { mutableFloatStateOf(0f) }
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(height)
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
+                .onSizeChanged {
+                    boxW = it.width.toFloat()
+                    boxH = it.height.toFloat()
+                }
                 .then(
                     if (zoom != null && bitmap != null) {
                         Modifier
@@ -203,9 +245,11 @@ fun PreviewPane(
                                     } while (ev.changes.any { it.pressed })
                                 }
                             }
-                            .pointerInput(zoom, onClick, onPickFace, onPickMiss, faceBoxes) {
+                            .pointerInput(zoom, bitmap, onClick, onPickFace, onPickMiss, faceBoxes) {
                                 detectTapGestures(
-                                    onDoubleTap = { zoom.reset() },
+                                    onDoubleTap = { tap ->
+                                        zoom.toggleZoom(tap, size.width.toFloat(), size.height.toFloat())
+                                    },
                                     onTap = { tap ->
                                         var picked = false
                                         val boxes = faceBoxes
@@ -328,6 +372,58 @@ fun PreviewPane(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 24.dp),
                     )
+                }
+            }
+            if (zoom != null && bitmap != null) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                    tonalElevation = 2.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = { zoom.zoomBy(1f / 1.5f, boxW, boxH) },
+                            enabled = zoom.zoomed,
+                            modifier = Modifier.testTag("zoom_out_button"),
+                        ) {
+                            Text(
+                                "−",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(enabled = zoom.zoomed) { zoom.reset() }
+                                .padding(horizontal = 4.dp)
+                                .testTag("zoom_reset_button"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "${(zoom.scale * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                            )
+                        }
+                        IconButton(
+                            onClick = { zoom.zoomBy(1.5f, boxW, boxH) },
+                            enabled = zoom.scale < 5.95f,
+                            modifier = Modifier.testTag("zoom_in_button"),
+                        ) {
+                            Text(
+                                "+",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
                 }
             }
             overlay?.invoke(this)

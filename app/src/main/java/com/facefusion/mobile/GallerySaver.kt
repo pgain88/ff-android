@@ -15,7 +15,7 @@ import java.io.File
  */
 object GallerySaver {
 
-    const val FOLDER = "FaceCraft"
+    const val FOLDER = "Face Swapper Android"
 
     fun save(context: Context, file: File, displayName: String = file.name): Result<Uri> =
         runCatching {

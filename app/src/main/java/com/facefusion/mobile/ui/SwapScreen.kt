@@ -170,13 +170,13 @@ fun SwapScreen(
     onDeleteOutput: () -> Unit,
     onSwap: () -> Unit,
     onCancel: () -> Unit,
-    onShareLog: () -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val idle = !run.busy && !run.preparing
     val zoom = remember { ZoomState() }
+    val sourceZoom = remember { ZoomState() }
     val sourceReady = hasSource || !opts.swapsFace
 
     var settingsFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -512,7 +512,7 @@ fun SwapScreen(
                 )
             }
 
-            val sourceBox = 104.dp
+            val sourceBox = 156.dp
             if (opts.swapsFace) {
                 Box(Modifier.fillMaxWidth()) {
                     PreviewPane(
@@ -522,7 +522,7 @@ fun SwapScreen(
                         placeholder = stringResource(R.string.swap_source_pick),
                         onClick = if (idle) onPickSource else null,
                         actionIcon = if (hasSource) null else Icons.Default.Add,
-                        zoom = null,
+                        zoom = sourceZoom,
                         modifier = Modifier.testTag("swap_source_pane"),
                     ) {
                         IconButton(
@@ -1174,15 +1174,12 @@ fun SwapScreen(
             }
 
             if (status.isNotEmpty()) {
-                Text(status, style = MaterialTheme.typography.bodyMedium)
-                if (statusIsError) {
-                    TextButton(
-                        onClick = onShareLog,
-                        modifier = Modifier.testTag("share_bug_report_button"),
-                    ) {
-                        Text(stringResource(R.string.swap_share_bug_report))
-                    }
-                }
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (statusIsError) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurface,
+                )
             }
 
             if (outputFile != null) {

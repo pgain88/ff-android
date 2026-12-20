@@ -64,7 +64,6 @@
     <string name="swap_action">开始换脸</string>
     <string name="swap_cancel">取消</string>
     <string name="swap_progress">第 %1$d / %2$d 帧   %3$s fps   剩余 %4$d 秒</string>
-    <string name="swap_share_bug_report">分享错误报告</string>
     <string name="swap_save_to_gallery">保存到相册</string>
     <string name="swap_saved_to_gallery">已保存到相册</string>
     <string name="swap_share">分享</string>
@@ -172,11 +171,6 @@
     <string name="model_lip_syncer_256">口型同步 256</string>
     <string name="model_landmark_refiner">关键点细化</string>
 
-    <string name="set_models_npu">NPU 模型 (%1$s)</string>
-    <string name="set_models_gpu">GPU + CPU 模型</string>
-    <string name="set_models_inactive_note">这台手机当前没有使用它们。保留在此以便删除，或在切换运行方式后重新使用。</string>
-    <string name="set_models_rejected_note">此手机的 NPU 无法运行这套模型，应用已改用另一套。可以放心删除。失败原因：%1$s</string>
-    <string name="set_models_rejected_unknown">未记录</string>
     <string name="set_models_none">未安装</string>
 
     <string name="set_this_device">本机</string>
@@ -186,7 +180,6 @@
     <string name="set_runtime_cpu">CPU</string>
     <string name="set_runtime_none">未启动</string>
     <string name="set_unknown_dash">-</string>
-    <string name="set_ncnn_note">此设备没有高通 NPU，因此换脸在 GPU 和 CPU 上运行：每帧耗时约为原来的 13 倍。人脸增强和内容检查在这里始终使用 CPU ， 在 GPU 上它们的结果是错误的，而不只是更慢。</string>
     <string name="set_htp_unmeasured">无法测量 HTP。应用会回退到兼容性最好的版本，因此这不一定意味着无法运行。</string>
     <string name="set_hexagon_arch">Hexagon 架构</string>
     <string name="set_vtcm">VTCM</string>
@@ -195,8 +188,6 @@
     <string name="set_fp16_yes">支持</string>
     <string name="set_fp16_no">不支持</string>
     <string name="set_fp16_unknown">无法测量</string>
-    <string name="set_context_binaries">上下文二进制</string>
-    <string name="set_supported_devices">支持的设备</string>
     <string name="set_in_use">使用中</string>
 
     <string name="set_runtime_override_note">本机有 Hexagon NPU 并正在使用它。强制走 GPU/CPU 路径可以看到没有高通 NPU 的设备是什么表现 ， 它需要另一套模型，而且慢得多。</string>
@@ -218,24 +209,12 @@
     <string name="set_api_failed">无法启动：%1$s</string>
 
     <string name="set_about">关于</string>
-    <string name="set_about_body">ff-android 是 FaceFusion 默认换脸流程在高通 Hexagon NPU 上的独立离线移植版，与 FaceFusion 项目无关联，也未获其认可。处理流程、模型，以及各选项的名称、默认值和取值范围都来自 FaceFusion。</string>
+    <string name="set_about_body">Face Swapper Android 是一款受 FaceFusion 流程启发的独立离线 Android 换脸应用，与 FaceFusion 项目无关联，也未获其认可。支持在设备上使用 .onnx 模型以及内置离线人脸网格流程。\n\n本项目使用 Google AI Studio 构建。</string>
     <string name="set_about_author">FaceFusion 由 Henry Ruhs 创建。</string>
-    <string name="set_link_project">本项目的 GitHub 页面</string>
     <string name="set_link_upstream">FaceFusion（原项目）的 GitHub 页面</string>
     <string name="set_link_licence">上游许可证（OpenRAIL-AS）</string>
-    <string name="set_licence_note">各模型的许可证并不相同，也并非都是宽松许可：yoloface_8n 为 GPL-3.0，arcface_w600k_r50 和 inswapper_128 为非商业用途，hyperswap_1a_256 为 ResearchRAIL。</string>
-    <string name="set_support">支持</string>
-    <string name="set_support_body">ff-android 是免费的，由我一个人开发。开发费用由我自己承担：Claude Code 以及用于转换、测试模型的硬件都很昂贵。您的捐助能帮助我保持快速开发。谢谢！</string>
-    <string name="set_support_coffee">请我喝杯咖啡</string>
-    <string name="set_support_more">我的其他项目</string>
-    <string name="set_support_nightmare">在手机 NPU 上离线生成图片和视频，用节点搭建流程。</string>
-    <string name="set_support_npuforge">在手机上直接把 SD 1.5 或 SDXL 检查点转换为 NPU 模型，无需电脑。</string>
+    <string name="set_licence_note">各模型的许可证并不相同，也并非都是宽松许可：arcface_w600k_r50 和 inswapper_128 为非商业用途，hyperswap_1a_256 为 ResearchRAIL。</string>
 
-    <string name="tier_v68">骁龙 888 及更早 (v68)、8 Gen 1 (v69)，或 VTCM 小于 8 MB 的芯片</string>
-    <string name="tier_v73">8 Gen 2 (v73)、8 Gen 3 (v75)，以及 SM8750 以外的 v79 芯片</string>
-    <string name="tier_v79">骁龙 8 至尊版 (SM8750)</string>
-    <string name="tier_v81">骁龙 8 至尊版 Gen 5 (v81) 及更新</string>
-    <string name="tier_v81s97">骁龙 8 Gen 5 (SM8845)</string>
 
     <string name="notif_channel_name">模型下载</string>
     <string name="notif_channel_desc">下载 NPU 模型时的进度</string>
@@ -248,11 +227,7 @@
     <string name="notif_cancel">取消</string>
     <string name="notif_ready_text">人脸模型已在此设备上。</string>
 
-    <string name="set_bug_report">错误报告</string>
-    <string name="set_bug_report_body">会发送应用版本、你的设备信息、已安装的模型和运行日志。不包含任何照片或视频，并且在你选择发送方式之前不会发往任何地方。</string>
-    <string name="set_bug_report_button">分享错误报告</string>
 
-    <string name="status_share_failed">无法分享报告：%1$s</string>
     <string name="status_cancelling">正在取消…</string>
     <string name="status_cancelled">已取消</string>
     <string name="status_loading_models">正在加载模型…</string>
@@ -267,13 +242,13 @@
     <string name="status_target_ready_image">目标已就绪：%1$d x %2$d</string>
     <string name="status_cannot_read_video">无法读取视频：%1$s</string>
     <string name="status_cannot_read_image">无法读取图片</string>
-    <string name="status_saved_movies">已保存到 Movies/FaceCraft</string>
-    <string name="status_saved_pictures">已保存到 Pictures/FaceCraft</string>
+    <string name="status_saved_movies">已保存到 Movies/Face Swapper Android</string>
+    <string name="status_saved_pictures">已保存到 Pictures/Face Swapper Android</string>
     <string name="toast_saved_to">已保存到 %1$s</string>
     <string name="toast_models_ready">模型已就绪</string>
     <string name="toast_download_done">下载完成</string>
     <string name="toast_download_failed">下载失败：%1$s</string>
-    <string name="status_frame_saved">该帧已保存到 Pictures/FaceCraft</string>
+    <string name="status_frame_saved">该帧已保存到 Pictures/Face Swapper Android</string>
     <string name="status_save_failed">保存失败：%1$s</string>
     <string name="status_save_frame_failed">保存该帧失败：%1$s</string>
     <string name="status_save_first">请先保存到相册，然后再分享</string>
@@ -403,7 +378,7 @@
     <string name="status_reference_warming">正在准备预览，请稍后再次点按该人脸。</string>
     <string name="batch_autosave">自动保存到相册</string>
     <string name="batch_output_of">第 %1$d / %2$d 个片段，滑动切换</string>
-    <string name="swap_autosaved_to_gallery">已自动保存到 Movies/FaceCraft。</string>
+    <string name="swap_autosaved_to_gallery">已自动保存到 Movies/Face Swapper Android。</string>
     <string name="batch_delete_title">删除该片段？</string>
     <string name="batch_delete_body">%1$s 有一个尚未保存到相册的成品视频。删除片段会一并删除它。</string>
     <string name="batch_delete_confirm">删除</string>

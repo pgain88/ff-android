@@ -124,7 +124,8 @@ fun LiveScreen(
                 style = MaterialTheme.typography.titleMedium,
             )
 
-            val sourceBox = 104.dp
+            val sourceBox = 148.dp
+            val sourceZoom = remember { ZoomState() }
             Box(Modifier.fillMaxWidth()) {
                 PreviewPane(
                     label = stringResource(R.string.swap_source_face),
@@ -133,7 +134,7 @@ fun LiveScreen(
                     placeholder = stringResource(R.string.swap_source_pick),
                     onClick = if (!running) onPickSource else null,
                     actionIcon = if (sourceThumb != null) null else Icons.Default.Add,
-                    zoom = null,
+                    zoom = sourceZoom,
                 ) {
                     IconButton(
                         onClick = onOpenFaces,
