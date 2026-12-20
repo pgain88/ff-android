@@ -17,9 +17,11 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build Release APK
+  build-and-release:
+    name: Build & Publish Release APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -47,29 +49,13 @@ jobs:
       - name: Build Release APK
         run: ./gradlew assembleRelease
 
-      - name: Upload Release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: face-swapper-android-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-
-  release:
-    name: Create GitHub Release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
       - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/face-swapper-android-release-apk/app-release.apk
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && format('Face Swapper Android {0}', github.ref_name) || format('Face Swapper Android (Build #{0})', github.run_number) }}
+          target_commitish: ${{ github.sha }}
+          files: app/build/outputs/apk/release/app-release.apk
           generate_release_notes: true
+          make_latest: "true"
